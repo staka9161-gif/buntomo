@@ -3,7 +3,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import SessionProvider from "@/components/SessionProvider";
 import Header from "@/components/Header";
-import HistoryNavigation from "@/components/HistoryNavigation";
 import Footer from "@/components/Footer";
 import GoogleAnalytics from "@/components/analytics/GoogleAnalytics";
 import ImportantAnnouncementBanner from "@/components/announcements/ImportantAnnouncementBanner";
@@ -89,9 +88,8 @@ export default function RootLayout({
         <SessionProvider>
           <SuspendedAccountGate />
           <Header />
-          <HistoryNavigation />
           <ImportantAnnouncementBanner />
-          <main className="flex-1">{children}</main>
+          <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 outline-none">{children}</main>
           <Footer />
         </SessionProvider>
       </body>

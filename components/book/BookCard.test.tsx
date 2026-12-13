@@ -15,6 +15,8 @@ describe("BookCard personal pages", () => {
     expect(html).toContain('value="250"');
     expect(html).toContain('aria-label="この読書記録の総ページ数"');
     expect(html).toContain('type="submit"');
+    expect(html).toContain('href="/books/book/read"');
+    expect(html).toContain("残り150ページ");
   });
 
   it("unknown personal total remains unset and editable", () => {
@@ -28,6 +30,7 @@ describe("BookCard personal pages", () => {
     const html = renderToStaticMarkup(<BookCard {...props} status="COMPLETED" completedAt="2026-09-18" onCompletedAtChange={() => true} />);
     expect(html).toContain("総ページ数: 250");
     expect(html).toContain("読了日を変更");
+    expect(html).toContain('href="/books/book/read?settings=1"');
     expect(html).not.toContain('<form');
   });
 
@@ -35,5 +38,10 @@ describe("BookCard personal pages", () => {
     const html = renderToStaticMarkup(<BookCard {...props} />);
     expect(html).toContain("40%");
     expect(html).not.toContain('<input');
+    expect(html).not.toContain('/books/book/read');
+    expect(html).not.toContain("読みかけを解除");
+    const completed = renderToStaticMarkup(<BookCard {...props} status="COMPLETED" completedAt="2026-10-10" />);
+    expect(completed).not.toContain("/read?settings");
+    expect(completed).not.toContain("<button");
   });
 });

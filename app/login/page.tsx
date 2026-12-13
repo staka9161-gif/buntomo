@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
+import PasswordField from "@/components/auth/PasswordField";
 import { useRouter } from "next/navigation";
 import { apiUrl } from "@/lib/api";
 
@@ -36,6 +37,8 @@ export default function LoginPage() {
         setError("メールアドレスまたはパスワードが正しくありません");
         setShowResend(true);
       }
+    } catch {
+      setError("通信できませんでした。接続を確認して、もう一度お試しください。");
     } finally {
       setLoading(false);
     }
@@ -67,14 +70,14 @@ export default function LoginPage() {
   }, [email, resending]);
 
   return (
-    <div className="flex min-h-[80vh] items-center justify-center px-4">
-      <div className="w-full max-w-md card-base p-6 md:p-8">
+    <div className="flex min-h-[72vh] items-center justify-center px-4 py-8">
+      <div className="w-full max-w-md rounded-lg border border-border-subtle bg-white p-5 shadow-card md:p-8">
         <h1 className="mb-4 text-center font-serif text-xl font-medium tracking-[0.06em] text-[var(--color-ink-primary)] md:mb-6 md:text-2xl">
           ログイン
         </h1>
 
         {error && (
-          <div className="mb-4 rounded bg-[var(--color-accent-soft)] p-3 text-sm text-[var(--color-accent)]">
+          <div role="alert" className="mb-4 rounded bg-[var(--color-accent-soft)] p-3 text-sm text-[var(--color-accent)]">
             <p>{error}</p>
             {showResend && (
               <div className="mt-2 border-t border-[var(--color-border-subtle)] pt-2">
@@ -100,34 +103,23 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-[var(--color-ink-primary)]">
+            <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-[var(--color-ink-primary)]">
               メールアドレス
             </label>
             <input
-              type="email"
+              id="email" name="email" autoComplete="username" type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full rounded border border-[var(--color-border-subtle)] bg-[var(--color-bg-base)] px-3 py-2.5 text-sm transition-colors focus:border-[var(--color-accent)] focus:outline-none"
+              className="h-12 w-full rounded-md border border-ink-primary/20 bg-white px-3 text-base focus:outline-accent"
               placeholder="example@mail.com"
             />
           </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-[var(--color-ink-primary)]">
-              パスワード
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full rounded border border-[var(--color-border-subtle)] bg-[var(--color-bg-base)] px-3 py-2.5 text-sm transition-colors focus:border-[var(--color-accent)] focus:outline-none"
-            />
-          </div>
+          <PasswordField value={password} onChange={setPassword} />
           <button
             type="submit"
             disabled={loading}
-            className="btn-primary w-full disabled:opacity-50"
+            className="min-h-12 w-full rounded-md bg-accent text-white hover:bg-accent-strong disabled:opacity-50"
           >
             {loading ? "ログイン中..." : "ログイン"}
           </button>

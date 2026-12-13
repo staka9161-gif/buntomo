@@ -25,12 +25,12 @@ export default function HistoryNavigation() {
   const router = useRouter();
   const available = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const buttonClass =
-    "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-bg-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-35";
+    "inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-md text-ink-primary hover:bg-accent-soft focus-visible:outline-2 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent";
 
   return (
     <nav
       aria-label="ページの履歴"
-      className="mx-auto flex w-full max-w-7xl items-center gap-1.5 px-4 pt-2"
+      className="-ml-2 flex items-center border-r border-border-subtle pr-1"
     >
       <button
         type="button"

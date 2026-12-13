@@ -23,6 +23,7 @@ type Props = {
   readingStatusId?: string | null;
   bookTitle?: string;
   onRemoved?: (readingStatusId: string) => Promise<void> | void;
+  onRemovingChange?: (pending: boolean) => void;
   className?: string;
 };
 
@@ -118,6 +119,7 @@ export default function ReadingStatusRemoveButton({
   readingStatusId,
   bookTitle,
   onRemoved,
+  onRemovingChange,
   className = "btn-secondary-sm disabled:opacity-50",
 }: Props) {
   const [isRemoving, setIsRemoving] = useState(false);
@@ -141,6 +143,7 @@ export default function ReadingStatusRemoveButton({
 
     setError(null);
     setIsRemoving(true);
+    onRemovingChange?.(true);
     try {
       await removeReadingStatus({
         readingStatusId,
@@ -152,6 +155,7 @@ export default function ReadingStatusRemoveButton({
     } finally {
       guard.finish();
       setIsRemoving(false);
+      onRemovingChange?.(false);
     }
   };
 
