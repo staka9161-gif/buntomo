@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { genres, parseClassification } from "./model";
+import { genres, parseClassification, regions } from "./model";
 import { suggestClassification } from "./suggest";
+import { supplements } from "./supplements";
 import works from "./works.json";
 
 describe("offline classification", () => {
@@ -51,7 +52,95 @@ describe("offline classification", () => {
   it("resolves all complete catalogue drafts to valid local fields", () => {
     const complete = works.map(work => suggestClassification(work).draft)
       .filter(c => (c.countryCode || c.prefectureCode) && c.mainGenreId && c.era);
-    expect(complete.length).toBeGreaterThan(100);
+    expect(complete.length).toBeGreaterThan(1100);
     for (const draft of complete) parseClassification(draft);
+  });
+
+  it("validates the editorial catalogue against the map and genre controls", () => {
+    for (const item of supplements) {
+      const { draft, sources, wikidataId } = suggestClassification(item);
+      expect(wikidataId).toBeUndefined();
+      expect(sources).toContain("作品辞書");
+      expect(draft.countryCode ?? draft.prefectureCode).toBe(item.region);
+      if (item.region) expect(regions[draft.literatureScope].some(r => r.code === item.region)).toBe(true);
+      expect(draft.era).toBe(String(item.year ?? ""));
+      expect(draft.mainGenreId).toBe(item.mainGenreId);
+      const genre = genres.find(g => g.id === item.mainGenreId);
+      expect(genre).toBeDefined();
+      if (item.subgenre) {
+        const subgenre = genre?.groups.flatMap(g => g.subgenres).find(s => s.label === item.subgenre);
+        expect(draft.subgenreIds).toEqual([subgenre?.id]);
+      }
+      if (item.region && item.year) parseClassification(draft);
+    }
+  });
+
+  it.each([
+    ["八月の光", "フォークナー／訳者", "US", "1932", "fiction"],
+    ["イワン・イリイチの死", "Tolstoy, Leo/著 他/翻訳", "RU", "1886", "fiction"],
+    ["夜と霧［新版］", "ヴィクトール・E・フランクル", "AT", "1946", "nonfiction"],
+    ["新訳 怒りの葡萄（下）【新装版】", "スタインベック", "US", "1939", "fiction"],
+    ["クリスマスのフロスト", "R.D. ウィングフィールド", "GB", "1984", "fiction"],
+    ["アンティゴネー", "ソフォクレス", "GR", "-441", "poetry_drama"],
+    ["青の時代", "三島 由紀夫", "JP", "1950", "fiction"],
+    ["レ・ミゼラブル", "ヴィクトル・ユーゴー", "FR", "1862", "fiction"],
+    ["メキシコの悲劇", "ジュール・ヴェルヌ", "FR", "1851", "fiction"],
+    ["ヘンリー四世 第2部", "シェイクスピア", "GB", "1598", "poetry_drama"],
+    ["三体Ⅱ：黒暗森林", "劉慈欣", "CN", "2008", "fiction"],
+  ])("handles disambiguators, variant names and editions of %s", (title, author, countryCode, era, mainGenreId) => {
+    const result = suggestClassification({ title, author, publishedDate: "2025-05", description: "初出：2024年" });
+    expect(parseClassification(result.draft)).toMatchObject({ countryCode, era, mainGenreId });
+    expect(result.editionYear).toBeUndefined();
+  });
+
+  it("does not let the plot of individual volumes override work-level genre", () => {
+    const upper = suggestClassification({ title: "武器よさらば 上", author: "ヘミングウェイ", description: "看護の現場" });
+    const lower = suggestClassification({ title: "武器よさらば（下）", author: "ヘミングウェイ", description: "悲劇の結末" });
+    expect(upper.draft).toEqual(lower.draft);
+    expect(upper.draft.mainGenreId).toBe("fiction");
+    expect(genres.find(g => g.id === "fiction")?.groups.flatMap(g => g.subgenres)
+      .find(s => s.id === upper.draft.subgenreIds[0])?.label).toBe("戦争小説");
+  });
+
+  it("keeps prefectures more specific than a country and never guesses a prefecture", () => {
+    const book = { title: "ノルウェイの森", author: "村上 春樹" };
+    const result = suggestClassification({ ...book, description: "著者は京都府出身。" });
+    expect(result.draft).toMatchObject({ literatureScope: "world", countryCode: "JP", prefectureCode: null });
+    expect(result.sources.join("")).toContain("都道府県未特定");
+    expect(suggestClassification({ ...book, description: "東京を舞台に描く。" }).draft)
+      .toMatchObject({ literatureScope: "japan", countryCode: null, prefectureCode: "JP-13" });
+    expect(suggestClassification({ title: "千年の愉楽", author: "中上健次" }).draft)
+      .toMatchObject({ literatureScope: "japan", countryCode: null, prefectureCode: "JP-30" });
+    expect(suggestClassification({ title: "万延元年のフットボール", author: "大江健三郎" }).draft)
+      .toMatchObject({ literatureScope: "japan", countryCode: null, prefectureCode: "JP-38" });
+  });
+
+  it.each([
+    ["八月の光", "別の人/フォークナー"],
+    ["夜と霧", "別の人"],
+    ["怒りの葡萄 2", "スタインベック"],
+    ["ノルウェイの森（続）", "村上春樹"],
+    ["フィッシュストーリー", "伊坂幸太郎"],
+    ["悪い血", ""],
+  ])("rejects partial or ambiguous matches for %s", (title, author) => {
+    const r = suggestClassification({ title, author, description: "看護と神話をめぐる悲劇。", publishedDate: "2024" });
+    expect(r.draft).toMatchObject({ countryCode: null, prefectureCode: null, era: "", mainGenreId: "" });
+    expect(r.wikidataId).toBeUndefined();
+  });
+
+  it("distinguishes an explicit Japanese fiction NDC from a language, an ISBN or an ambiguous code", () => {
+    const book = { title: "作品甲", author: "著者", description: "原著刊行：１９７４年" };
+    expect(suggestClassification({ ...book, sourceData: '{"ndc10":"９１３．６"}' }).draft)
+      .toMatchObject({ countryCode: "JP", mainGenreId: "fiction", era: "1974" });
+    for (const sourceData of ['{"ndc":"933"}', '{"ndc":["913.6","933"]}', '{"isbn":"9784","language":"ja"}']) {
+      expect(suggestClassification({ ...book, sourceData }).draft.countryCode).toBeNull();
+    }
+  });
+
+  it("leaves uncertain dates and mixed origins unset rather than using a reprint or a single story", () => {
+    const book = { title: "老子", author: "蜂屋邦夫", publishedDate: "2008", description: "初出：2007年" };
+    expect(suggestClassification(book)).toMatchObject({ draft: { countryCode: "CN", era: "" }, editionYear: "2008" });
+    expect(suggestClassification({ ...book, title: "選集", description: "初出：1990年、初出：1993年" }).draft.era).toBe("");
+    expect(suggestClassification({ title: "ディフェンス", author: "ウラジーミル・ナボコフ" }).draft.countryCode).toBeNull();
   });
 });

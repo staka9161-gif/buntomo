@@ -1,4 +1,5 @@
 import works from "./works.json";
+import { supplements, type Supplement } from "./supplements";
 import { genres, regions, type Classification, type ClassificationSuggestion } from "./model";
 
 type BookInfo = {
@@ -25,7 +26,24 @@ const overrides: Record<string, [region: string | null, year: number, subgenre: 
   Q194551: [null, 1940, "短編小説"], // 走れメロス (NDL reference 1000244878)
   Q165318: ["RU", 1866, "心理小説"], // 罪と罰
   Q178869: ["CO", 1967, "マジックリアリズム"], // 百年の孤独
+  Q1968701: ["JP-38", 1967, "純文学"], // 万延元年のフットボール https://book.asahi.com/article/14860200
+  Q30608679: [null, 2014, "短編小説"], // 女のいない男たち
+  Q930520: [null, 1851, "短編小説"], // メキシコの悲劇 https://catalogue.bnf.fr/ark%3A/12148/cb18003756j
+  Q1062201: ["JP-26", 1961, "純文学"], // 古都（朝日新聞連載開始）
+  Q26505: [null, 1952, "文芸小説"], // 老人と海
+  Q137272740: [null, 1991, "心理サスペンス"], // 変身（東野圭吾）
 };
+
+// Historical states don't always have a current ISO code in the snapshot.
+// Only used after an unambiguous work match, never inferred from a name alone.
+const authorRegions = new Map([
+  ["レフ・トルストイ", "RU"], ["フョードル・ドストエフスキー", "RU"],
+  ["アントン・チェーホフ", "RU"], ["イワン・ツルゲーネフ", "RU"],
+  ["チャールズ・ディケンズ", "GB"], ["ウィリアム・シェイクスピア", "GB"],
+  ["ルイス・キャロル", "GB"], ["ジェイン・オースティン", "GB"],
+  ["エミリー・ブロンテ", "GB"], ["シャーロット・ブロンテ", "GB"],
+  ["魯迅", "CN"], ["小林多喜二", "JP"],
+]);
 
 const aliases = new Map([
   ["ドストエフスキー", "フョードル・ドストエフスキー"], ["ドストエフスキイ", "フョードル・ドストエフスキー"],
@@ -35,33 +53,66 @@ const aliases = new Map([
   ["オーウェル", "ジョージ・オーウェル"], ["ヘッセ", "ヘルマン・ヘッセ"],
   ["森鴎外", "森鷗外"], ["芥川竜之介", "芥川龍之介"], ["宮澤賢治", "宮沢賢治"],
   ["アガサクリスティー", "アガサ・クリスティ"], ["コナンドイル", "アーサー・コナン・ドイル"],
+  ["tolstoyleo", "レフ・トルストイ"], ["leotolstoy", "レフ・トルストイ"],
+  ["tolstoylev", "レフ・トルストイ"], ["トルストイレフニコラエヴィチ", "レフ・トルストイ"],
+  ["siloneignazio", "イニャツィオ・シローネ"], ["ignaziosilone", "イニャツィオ・シローネ"],
+  ["piatotebethh", "ベス・ピアトート"], ["bethpiatote", "ベス・ピアトート"],
+  ["国分功一郎", "國分功一郎"], ["イグナツィオシローネ", "イニャツィオ・シローネ"],
+  ["マイケルハワード", "マイケル・エリオット・ハワード"],
+  ["piatotebeth", "ベス・ピアトート"], ["ヴィクトールフランクル", "ヴィクトール・E・フランクル"],
 ]);
 function compact(value: string) {
   return value.normalize("NFKC").toLowerCase().replace(/[\s・•=,、.\-]/g, "");
 }
+const editionPrefix = /^[[(【]?(?:新訳版?|新装版|改訳版|新版|改訂版|文庫版)[\])】]?\s*/;
+const editionSuffix = /(?:[[(【](?:[上中下]巻?|新訳版?|新装版|改訳版|新版|改訂版|文庫版|改版)[\])】]|新訳版|新装版|改版|文庫版|\s[上中下]巻?)$/;
 function titleKey(value: string) {
-  return compact(value.normalize("NFKC").trim()
-    .replace(/\s*\([^()]*小説\)$/, "")
-    .replace(/^(?:新訳|新装版|改訳版)\s*/, "")
-    .replace(/\(?(?:新訳版|新装版|改版|文庫版)\)?$/, "").trim()
-    .replace(/(?:\s+|\()([上中下]巻?)\)?$/, ""))
+  // Strip edition and part markers at the edges only. Keep sequel numbers,
+  // subtitles and the names of other works in an omnibus.
+  let title = value.normalize("NFKC").trim().replace(editionPrefix, "");
+  for (let part = 0; part < 3; part++) {
+    const before = title;
+    title = title.replace(editionSuffix, "").trim();
+    if (before === title) break;
+  }
+  return compact(title)
     .replace(/^坊つちやん$/, "坊っちゃん").replace(/^雪國$/, "雪国")
+    .replace(/^トマスピンチョン全小説ヴァインランド$/, "ヴァインランド")
+    .replace(/^アンティコニ:北米先住民のソフォクレス$/, "アンティコニ")
+    .replace(/^フッハッ!な純文:[鷗鴎]外から棒一まで笑文学アンソロジー$/, "フッハッ!な純文")
+    .replace(/^犯罪者クリミナル$/, "犯罪者")
     .replace(/^サピエンス全史文明の構造と人類の幸福$/, "サピエンス全史");
 }
-const byTitle = new Map<string, typeof works>();
-for (const work of works) {
-  const key = titleKey(work.title);
-  const list = byTitle.get(key) ?? [];
-  list.push(work);
-  byTitle.set(key, list);
+type Work = (typeof works)[number] | Supplement;
+const byTitle = new Map<string, Work[]>();
+for (const work of [...works, ...supplements]) {
+  const keys = new Set([titleKey(work.title)]);
+  // Wikidata disambiguators are not part of the printed title. Only strip
+  // them on the catalogue side, never discard arbitrary text from a book.
+  const qualifier = work.title.match(/ \(([^()]+)\)$/);
+  if (qualifier && (/^(?:.+の)?(?:小説|戯曲|短編集|本)$/.test(qualifier[1])
+      || work.author === qualifier[1] || work.author.endsWith("・" + qualifier[1]))) {
+    keys.add(titleKey(work.title.slice(0, qualifier.index)));
+  }
+  for (const key of keys) {
+    const list = byTitle.get(key) ?? [];
+    list.push(work);
+    byTitle.set(key, list);
+  }
 }
 function findWork(book: BookInfo) {
   const first = compact(book.author.normalize("NFKC").split(/[/;、\n]/)[0].trim()
-    .replace(/,\s*\d{4}.*/, "").replace(/(?:\((?:著者?|作|原作)\)|原作|著|\s作)$/, ""));
+    .replace(/,\s*\d{4}.*/, "").replace(/(?:\((?:著者?|作|原作|編)\)|原作|著|\s[作編])$/, ""));
   if (!first) return;
   const name = compact(aliases.get(first) ?? first);
-  const candidates = byTitle.get(titleKey(book.title))?.filter(w => compact(w.author) === name);
-  if (candidates?.length === 1) return candidates[0];
+  const key = titleKey(book.title);
+  const entries = byTitle.get(key) ?? byTitle.get(key.replace(/\(小説\)$/, ""));
+  if (!entries) return;
+  const exact = entries.filter(w => compact(w.author) === name);
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+  if (!/^[ァ-ヺー]{4,}$/.test(first)) return;
+  const surnames = entries.filter(w => w.author.endsWith("・" + first));
+  if (surnames.length === 1) return surnames[0];
 }
 
 const genreRules: [string, RegExp][] = [
@@ -70,7 +121,7 @@ const genreRules: [string, RegExp][] = [
   ["essay", /エッセイ|エッセー|随筆/],
   ["travel", /紀行|旅行ガイド|登山ガイド|旅行記/],
   ["fiction", /小説|フィクション|ミステリ|ファンタジー|純文学|ディストピア|マジック・?リアリズム|ロマンス|ホラー|サスペンス|スリラー|不条理文学|SF文学|短編集|長編小説|\bSF\b/i],
-  ["poetry_drama", /詩集|短歌|俳句|戯曲|詩歌|^詩$|物語詩|悲劇|喜劇|歴史劇/],
+  ["poetry_drama", /詩集|短歌|俳句|戯曲|詩歌|^詩$|物語詩|ソネット/],
   ["technology", /プログラミング|機械学習|人工知能|エンジニア|データベース|ソフトウェア|Python|JavaScript|工学/i],
   ["business", /経済学|経営|マーケティング|ビジネス|会計学|資産運用|投資信託/],
   ["psychology", /心理学|心理療法|人間関係/],
@@ -86,7 +137,27 @@ const genreRules: [string, RegExp][] = [
   ["lifestyle", /料理|レシピ|手芸|収納術|家事/],
   ["other", /図鑑|事典|辞典/],
 ];
+// A subject mentioned in a blurb (e.g. 看護 or 悲劇) isn't necessarily the
+// book's genre. Only use explicit formats as a last resort in prose.
+const descriptionGenres: [string, RegExp][] = [
+  ["nonfiction", /ノンフィクション|ルポルタージュ|回想録/],
+  ["essay", /エッセイ|エッセー|随筆集/],
+  ["comics_children", /絵本|児童文学|児童書|漫画作品/],
+  ["poetry_drama", /詩集|句集|歌集|戯曲/],
+  ["fiction", /小説|短[篇編]集|ミステリ[ーィ]|サスペンス|長[篇編]フィクション/],
+  ["travel", /旅行ガイド|旅行記|紀行文/],
+];
+function catalogueGenre(work: (typeof works)[number]) {
+  const text = work.genres.join(" ");
+  if (/戦争文学|南部ゴシック|犯罪文学|幻想文学/.test(text) || /(?:小説|短編集|短編小説集)\)$/.test(work.title)) return "fiction";
+  if (/散文詩|ナンセンス詩|歌舞伎|不条理演劇/.test(text) || work.title.endsWith("(戯曲)")) return "poetry_drama";
+  // The snapshot uses 歴史劇 for historical fiction as well as plays.
+  if (work.genres.includes("歴史劇") && work.author !== "ウィリアム・シェイクスピア") return "fiction";
+  if (/悲劇|喜劇|歴史劇/.test(text) && !/小説|フィクション/.test(text)) return "poetry_drama";
+  return genreRules.find(([, rule]) => rule.test(text))?.[0];
+}
 const subgenreTerms: [RegExp, string][] = [
+  [/戦争文学|ウォー・フィクション/, "戦争小説"],
   [/マジック・?リアリズム|魔術的リアリズム/, "マジックリアリズム"],
   [/探偵小説|ディテクティブ・フィクション|ミステリ/, "ミステリー"],
   [/サイエンス・フィクション|\bSF\b/i, "SF"],
@@ -100,8 +171,8 @@ function ndcGenre(source: string | null | undefined) {
   if (!source) return;
   try {
     const raw = JSON.parse(source);
-    const value = raw?.ndl?.ndc10 ?? raw?.ndl?.ndc9 ?? raw?.ndl?.ndc ?? raw?.ndc;
-    const ndc = String(Array.isArray(value) ? value[0] : value).trim();
+    const value = raw?.ndl?.ndc10 ?? raw?.ndl?.ndc9 ?? raw?.ndl?.ndc ?? raw?.ndc10 ?? raw?.ndc9 ?? raw?.ndc;
+    const ndc = String(Array.isArray(value) ? value[0] : value).normalize("NFKC").trim();
     if (!/^\d{3}(?:\.\d+)?$/.test(ndc)) return;
     const rules: [RegExp, string][] = [
       [/^9[1-8]3/, "fiction"], [/^9[1-8]4/, "essay"], [/^9[1-8][12]/, "poetry_drama"],
@@ -112,7 +183,7 @@ function ndcGenre(source: string | null | undefined) {
       [/^726\.1/, "comics_children"], [/^7[0-7]/, "arts"],
     ];
     const id = rules.find(([pattern]) => pattern.test(ndc))?.[1];
-    if (id) return { id, ndc };
+    if (id) return { id, ndc, single: !Array.isArray(value) || value.length === 1 };
   } catch {
     // Some older books have non-JSON source data.
   }
@@ -127,57 +198,75 @@ function setting(title: string, description: string) {
   if (matches.length === 1) return matches[0].code;
 }
 
+function publicationYear(description: string) {
+  const dates = description.normalize("NFKC").matchAll(
+    /(?:初出|原著初版|原作発表|原著刊行|原著出版|初掲載)年?[:\s]*([1-9]\d{3})年/g,
+  );
+  const years = new Set(Array.from(dates, m => m[1]));
+  if (years.size === 1) return [...years][0];
+}
+
 export function suggestClassification(book: BookInfo): ClassificationSuggestion {
-  const work = findWork(book);
+  const match = findWork(book);
+  const work = match && "id" in match ? match : undefined;
+  const supplement = match && "region" in match ? match : undefined;
   const manual = work && overrides[work.id];
+  const ndc = ndcGenre(book.sourceData);
   const description = book.description?.slice(0, 1600) ?? "";
   const sources: string[] = [];
   const draft: Classification = {
     literatureScope: "japan", countryCode: null, prefectureCode: null,
     era: "", mainGenreId: "", subgenreIds: [], customGenreTags: [],
   };
-  const country = work?.country && work.nationality && work.country !== work.nationality
-    ? "" : work?.country || work?.nationality;
-  if (manual) sources.push("作品辞書");
-  if (manual?.[0]) {
-    if (manual[0].startsWith("JP-")) draft.prefectureCode = manual[0];
-    else {
-      draft.literatureScope = "world";
-      draft.countryCode = manual[0];
-    }
-  } else if (country && country !== "JP" && regions.world.some(r => r.code === country)) {
-    draft.literatureScope = "world";
-    draft.countryCode = country;
-    sources.push(work?.country ? "原作の国" : "著者の国籍（参考）");
-  } else if (!work || country === "JP") {
+  const conflict = work?.country && work.nationality && work.country !== work.nationality;
+  const origin = work && !conflict ? work.country || work.nationality || authorRegions.get(work.author) : undefined;
+  const region = manual?.[0] ?? supplement?.region ?? origin;
+  if (manual || supplement) sources.push("作品辞書");
+  if (supplement?.note) sources.push(supplement.note);
+  if (region?.startsWith("JP-")) {
+    draft.prefectureCode = region;
+  } else if (!match || region === "JP") {
     draft.prefectureCode = setting(book.title, description) ?? null;
     if (draft.prefectureCode) sources.push("書誌の地名（推定）");
   }
-  const publication = description.match(/(?:初出|原著初版|原作発表)[:：\s]*(\d{4})年/);
-  if (work) draft.era = String(manual?.[1] ?? work.year);
-  else if (publication && /^[1-9]/.test(publication[1])) {
-    draft.era = publication[1];
-    sources.push("内容紹介の初出年");
+  if (!match && !draft.prefectureCode && ndc?.single && /^91[1-4](?:\.|$)/.test(ndc.ndc)) {
+    draft.literatureScope = "world";
+    draft.countryCode = "JP";
+    sources.push("日本文学の分類記号（推定）");
+  } else if (!draft.prefectureCode && region && regions.world.some(r => r.code === region)) {
+    draft.literatureScope = "world";
+    draft.countryCode = region;
+    if (work && !manual?.[0]) {
+      if (work.country) sources.push("原作の国");
+      else sources.push(work.nationality ? "著者の国籍（参考）" : "著者ゆかりの地域（参考）");
+    }
   }
-  const ndc = ndcGenre(book.sourceData);
-  const signals = [work?.genres.join(" ") ?? "", book.title, description];
-  const matchGenre = (value: string) => genreRules.find(([, rule]) => rule.test(value))?.[0];
-  const publicGenre = matchGenre(signals[0]);
+  if (draft.countryCode === "JP") sources.push("世界マップの日本（都道府県未特定）");
+  const year = manual?.[1] ?? match?.year;
+  if (year) draft.era = String(year);
+  else if (!match) {
+    draft.era = publicationYear(description) ?? "";
+    if (draft.era) sources.push("内容紹介の初出年");
+  }
+  const publicGenre = work && catalogueGenre(work);
   if (manual) draft.mainGenreId = "fiction";
+  else if (supplement) draft.mainGenreId = supplement.mainGenreId;
   else if (publicGenre) draft.mainGenreId = publicGenre;
   else if (ndc) {
     draft.mainGenreId = ndc.id;
     sources.push("NDC " + ndc.ndc);
   } else {
-    draft.mainGenreId = matchGenre(book.title) ?? matchGenre(description) ?? "";
+    draft.mainGenreId = genreRules.find(([, rule]) => rule.test(book.title))?.[0]
+      ?? descriptionGenres.find(([, rule]) => rule.test(description))?.[0] ?? "";
     if (draft.mainGenreId) sources.push("書名・内容紹介（推定）");
   }
   const genre = genres.find(g => g.id === draft.mainGenreId);
   if (genre) {
-    const text = signals.join(" ");
-    const terms = manual ? [manual[2]] : subgenreTerms.filter(([re]) => re.test(text)).map(([, label]) => label);
+    const text = work && publicGenre ? work.genres.join(" ") : book.title + " " + description;
+    const terms = manual || supplement ? [manual?.[2] ?? supplement?.subgenre]
+      : subgenreTerms.filter(([re]) => re.test(text)).map(([, label]) => label);
     draft.subgenreIds = genre.groups.flatMap(g => g.subgenres)
-      .filter(s => terms.includes(s.label) || (!manual && s.label.length >= 3 && text.includes(s.label)))
+      .filter(s => terms.includes(s.label) || (!manual && !supplement && s.label.length >= 3 && text.includes(s.label)))
       .slice(0, 3).map(s => s.id);
   }
   const editionYear = book.publishedDate?.trim().match(/^([1-9]\d{3})(?:[-./年]|\d{2}|$)/)?.[1];

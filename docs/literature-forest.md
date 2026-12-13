@@ -111,12 +111,20 @@ confirm before saving; existing classifications always take priority.
 
 `lib/literature-forest/suggest.ts` matches both title and author against a local
 snapshot of [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access)
-(structured data, CC0). The country's origin or an explicitly labeled author
-nationality can suggest a world region. Japanese prefectures use a known
-setting or a place in the bibliography, not the publisher's address. An
-edition date is only offered as an opt-in alternative when no work year is
-available. Genre candidates can also use explicit NDC fields, title, and
-description when available. Only the draft and its sources are exposed.
+(structured data, CC0) and the reviewed public bibliography in
+`supplements.ts`. Keep references beside new entries. Edition and volume
+markers are normalized only here; a title plus the first credited name must
+identify a unique work. No reading history or user settings feed the index.
+
+Japanese prefectures use a known setting or an explicit place in the
+bibliography. Otherwise a known Japanese origin or a single, explicit NDC
+911–914 code can suggest Japan on the world map. A Japanese title, publisher
+or ISBN alone is not evidence of origin. Author-region fallbacks are labeled
+and do not settle conflicting countries. Work-level genres take precedence
+over NDC, title and explicit formats in a description. Unknown dates and
+mixed origins can be left blank; incomplete drafts cannot be batch-placed.
+Edition dates are opt-in, not substitutes for original dates. Only the draft
+and its sources are exposed.
 
 Run `node scripts/prepare-forest-books.mjs` manually to refresh `works.json`
 and review the diff and tests. This queries Wikidata using a fixed list of
