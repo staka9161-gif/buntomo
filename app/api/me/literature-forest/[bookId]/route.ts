@@ -17,6 +17,7 @@ export async function GET(_request: Request, context: Context) {
       tree: await getForestEntry(
         session.user.id,
         (await context.params).bookId,
+        true,
       ),
     });
   } catch (error) {

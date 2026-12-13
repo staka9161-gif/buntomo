@@ -19,6 +19,7 @@ import {
 import ForestMapCanvas, { type ForestGeography } from "./ForestMapCanvas";
 import ForestTimeline from "./ForestTimeline";
 import ForestWorkDetails from "./ForestWorkDetails";
+import PlacementReview from "./PlacementReview";
 import {
   filterForest,
   sortForestByYear,
@@ -48,6 +49,7 @@ function ForestMapContent({ scope }: { scope: ForestScope }) {
   const [order, setOrder] = useState<"asc" | "desc">("asc");
   const [region, setRegion] = useState("");
   const [selected, setSelected] = useState("");
+  const [placed, setPlaced] = useState(0);
   const [mainGenre, setMainGenre] = useState("");
   const [subgenre, setSubgenre] = useState("");
   const [era, setEra] = useState("");
@@ -64,7 +66,8 @@ function ForestMapContent({ scope }: { scope: ForestScope }) {
     const controller = new AbortController();
     readRequest.current.controller = controller;
     try {
-      const response = await fetch(apiUrl("/api/me/literature-forest"), {
+      const path = "/api/me/literature-forest" + (scope === "unplaced" ? "?suggestions=1" : "");
+      const response = await fetch(apiUrl(path), {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -234,6 +237,20 @@ function ForestMapContent({ scope }: { scope: ForestScope }) {
         </div>
       ) : (
         <>
+          {scope === "unplaced" && (
+            <>
+              {placed > 0 && <p role="status" className="mb-3 text-sm">{placed}冊を読書マップに配置しました。</p>}
+              <PlacementReview trees={total} onPlaced={items => {
+                const saved = new Map(items.map(item => [item.readingStatusId, item.classification]));
+                setTrees(prev => prev.map(t => {
+                  const classification = saved.get(t.readingStatusId);
+                  return classification ? { ...t, classification, suggestion: undefined } : t;
+                }));
+                setPlaced(items.length);
+                clear();
+              }} />
+            </>
+          )}
           <div className="flex flex-wrap items-end gap-3">
             <label className="grid w-full min-w-0 gap-1 text-xs sm:w-auto sm:flex-1">
               作品・著者・地域・タグ

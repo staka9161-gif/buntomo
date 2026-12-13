@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FiCheck, FiX } from "react-icons/fi";
+import { FiCheck, FiExternalLink, FiX } from "react-icons/fi";
 import {
   eraFor,
   eraLabel,
@@ -12,6 +12,7 @@ import {
   literaryYear,
   treeSpecies,
   type Classification,
+  type ClassificationSuggestion,
 } from "@/lib/literature-forest/model";
 import styles from "./forest.module.css";
 import TreeIllustration from "./TreeIllustration";
@@ -25,17 +26,37 @@ export function changeClassificationScope(
     : { ...draft, literatureScope: scope, countryCode: null, prefectureCode: null };
 }
 
+export function SuggestionSource({ suggestion }: { suggestion: ClassificationSuggestion }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 text-xs leading-5 text-[#456453]">
+      {suggestion.sources.join("・")}
+      {suggestion.wikidataId && (
+        <a className="inline-flex items-center gap-1 underline" target="_blank" rel="noreferrer"
+          href={"https://www.wikidata.org/wiki/" + suggestion.wikidataId}>
+          Wikidata <FiExternalLink aria-hidden />
+        </a>
+      )}
+    </span>
+  );
+}
+
 export default function ClassificationForm({
   initial,
+  suggestion,
+  submitLabel = "設定を保存",
+  cancelLabel = "キャンセル",
   onSave,
   onCancel,
 }: {
   initial: Classification | null;
+  suggestion?: ClassificationSuggestion;
+  submitLabel?: string;
+  cancelLabel?: string;
   onSave: (value: Classification) => Promise<void>;
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<Classification>(
-    initial || {
+    initial || suggestion?.draft || {
       literatureScope: "japan",
       prefectureCode: null,
       countryCode: null,
@@ -51,9 +72,10 @@ export default function ClassificationForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [yearPeriod, setYearPeriod] = useState(
-    (literaryYear(initial?.era || "") ?? 0) < 0 ? "bce" : "ce",
+    (literaryYear(draft.era) ?? 0) < 0 ? "bce" : "ce",
   );
   const year = literaryYear(draft.era);
+  const editionYear = !initial && !draft.era && suggestion?.editionYear;
   const setYear = (value: string, period = yearPeriod) => {
     setDraft({
       ...draft,
@@ -82,6 +104,14 @@ export default function ClassificationForm({
   return (
     <form onSubmit={submit} className="space-y-5">
       <h2 className="text-lg font-semibold">地域・年代・ジャンル設定</h2>
+      {!initial && suggestion && (
+        <div className="border-l-2 border-[#69977c] bg-[#edf5ef] px-3 py-2">
+          <p className="text-sm font-medium">
+            {suggestion.wikidataId || suggestion.sources.length ? "書誌からの候補（未保存）" : "自動判定できる項目はありません"}
+          </p>
+          <SuggestionSource suggestion={suggestion} />
+        </div>
+      )}
       <fieldset disabled={saving} className="space-y-5">
         <div
           className="flex flex-wrap gap-2"
@@ -169,6 +199,12 @@ export default function ClassificationForm({
               <span className="text-sm">年</span>
             </div>
             <p className="text-xs text-gray-500">{eraLabel(draft)}</p>
+            {editionYear && (
+              <button type="button" className="min-h-10 text-left text-xs text-[#285d4a] underline"
+                onClick={() => { setYearPeriod("ce"); setYear(editionYear, "ce"); }}>
+                この版の刊行年（{editionYear}年）を使う
+              </button>
+            )}
           </fieldset>
         </div>
         <label className="grid gap-1 text-sm">
@@ -391,10 +427,10 @@ export default function ClassificationForm({
             disabled={pendingGenre !== null}
           >
             <FiCheck aria-hidden />
-            {saving ? "保存中..." : "設定を保存"}
+            {saving ? "保存中..." : submitLabel}
           </button>
           <button type="button" className={styles.button} onClick={onCancel}>
-            キャンセル
+            {cancelLabel}
           </button>
         </div>
       </fieldset>

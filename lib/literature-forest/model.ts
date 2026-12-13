@@ -83,6 +83,12 @@ export type Progress = {
   currentPage: number;
   totalPages: number | null;
 };
+export type ClassificationSuggestion = {
+  draft: Classification;
+  sources: string[];
+  wikidataId?: string;
+  editionYear?: string;
+};
 export type ForestEntry = Progress & {
   bookId: string;
   readingStatusId: string;
@@ -90,6 +96,7 @@ export type ForestEntry = Progress & {
   author: string;
   coverImageUrl: string | null;
   classification: Classification | null;
+  suggestion?: ClassificationSuggestion;
 };
 
 export function effectiveReadPages(reading: Progress): number | null {

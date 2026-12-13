@@ -4,7 +4,7 @@ const mock = vi.hoisted(() => ({
   active: vi.fn(),
   db: {
     readingStatus: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
-    literatureTree: { findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn() },
+    literatureTree: { findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), createMany: vi.fn() },
     forestPageOperation: { findUnique: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -19,7 +19,7 @@ import {
   changeForestPage,
 } from "./server";
 import { effectiveReadPages } from "./model";
-import { GET as list } from "@/app/api/me/literature-forest/route";
+import { GET as list, POST as place } from "@/app/api/me/literature-forest/route";
 import { GET, PATCH } from "@/app/api/me/literature-forest/[bookId]/route";
 import { POST } from "@/app/api/me/literature-forest/[bookId]/progress/route";
 import { PATCH as patchReading } from "@/app/api/me/readings/[id]/route";
@@ -197,7 +197,7 @@ describe("forest API ownership and validation", () => {
 
   it("requires authentication for reads and active users for writes", async () => {
     mock.auth.mockResolvedValue(null);
-    expect((await list()).status).toBe(401);
+    expect((await list(request({}))).status).toBe(401);
     expect((await GET(request({}), context)).status).toBe(401);
     mock.active.mockResolvedValue({ ok: false, status: 403, error: "停止中" });
     expect((await POST(request(operation()), context)).status).toBe(403);
@@ -208,7 +208,7 @@ describe("forest API ownership and validation", () => {
   it("cannot read or write another user's tree or progress", async () => {
     mock.auth.mockResolvedValue({ user: { id: "other" } });
     mock.active.mockResolvedValue({ ok: true, userId: "other" });
-    expect(await (await list()).json()).toEqual({ trees: [] });
+    expect(await (await list(request({}))).json()).toEqual({ trees: [] });
     expect((await GET(request({}), context)).status).toBe(404);
     expect(
       (await POST(request({ ...operation(), userId: "owner" }), context))
@@ -283,6 +283,60 @@ describe("derived trees and idempotent classification", () => {
     expect(effectiveReadPages(await getForestEntry("owner", "book-1"))).toBe(
       100,
     );
+  });
+});
+describe("initial placement", () => {
+  const item = { bookId: "book-1", readingStatusId: "reading-1", classification: { ...meta, era: "1935" } };
+  it("offers drafts only for unplaced books, never exposing source data or writing on GET", async () => {
+    const info = { ...book, title: "雪国", author: "川端 康成", sourceData: "sensitive", description: "summary" };
+    reading.book = info;
+    const req = new Request("http://local/api/me/literature-forest?suggestions=1");
+    expect((await listForest("owner"))[0].suggestion).toBeUndefined();
+    const result = await list(req);
+    expect(result.headers.get("Cache-Control")).toBe("private, no-store");
+    const json = await result.json();
+    expect(json.trees[0].suggestion.draft.era).toBe("1935");
+    expect(json.trees[0].classification).toBeNull();
+    expect(JSON.stringify(json)).not.toMatch(/sensitive|summary/);
+    expect((await (await GET(req, context)).json()).tree.suggestion).toEqual(json.trees[0].suggestion);
+    expect(mock.db.literatureTree.createMany).not.toHaveBeenCalled();
+    expect(mock.db.literatureTree.upsert).not.toHaveBeenCalled();
+    await saveClassification("owner", "book-1", meta);
+    expect((await (await list(req)).json()).trees[0]).not.toHaveProperty("suggestion");
+    expect((await (await GET(req, context)).json()).tree).not.toHaveProperty("suggestion");
+  });
+  it("requires active ownership and the exact reading ID, with no partial writes", async () => {
+    mock.active.mockResolvedValueOnce({ ok: false, status: 401, error: "未ログイン" });
+    expect((await place(request([item]))).status).toBe(401);
+    mock.active.mockResolvedValueOnce({ ok: false, status: 403, error: "停止中" });
+    expect((await place(request([item]))).status).toBe(403);
+    mock.active.mockResolvedValueOnce({ ok: true, userId: "someone-else" });
+    expect((await place(request([{ ...item, userId: "owner" }]))).status).toBe(409);
+    expect((await place(request([{ ...item, readingStatusId: "stale" }]))).status).toBe(409);
+    expect((await place(request([item, { ...item, bookId: "other" }]))).status).toBe(409);
+    expect(mock.db.literatureTree.createMany).not.toHaveBeenCalled();
+  });
+  it("validates selections, rejects duplicates and cannot overwrite existing settings", async () => {
+    for (const data of [null, [], [item, item], Array(101).fill(item), [null], [{ ...item, classification: { ...meta, era: "" } }]]) {
+      expect((await place(request(data))).status).toBe(400);
+    }
+    expect(mock.db.literatureTree.createMany).not.toHaveBeenCalled();
+    mock.db.literatureTree.createMany.mockRejectedValueOnce({ code: "P2002" });
+    expect((await place(request([item]))).status).toBe(409);
+    expect(mock.db.literatureTree.upsert).not.toHaveBeenCalled();
+  });
+  it("inserts only the confirmed classifications for the signed-in user in one transaction", async () => {
+    const second = { ...item, bookId: "book-2", readingStatusId: "reading-2" };
+    mock.db.readingStatus.findMany.mockResolvedValueOnce([reading, { bookId: second.bookId, id: second.readingStatusId }]);
+    const result = await place(request([{ ...item, userId: "other" }, second]));
+    expect(result.status).toBe(201);
+    expect(await result.json()).toEqual({ count: 2 });
+    expect(mock.db.readingStatus.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: "owner", bookId: { in: ["book-1", "book-2"] }, status: { in: ["READING", "COMPLETED"] } },
+    }));
+    expect(mock.db.literatureTree.createMany).toHaveBeenCalledWith({ data: ["book-1", "book-2"].map(bookId =>
+      expect.objectContaining({ userId: "owner", bookId, ...item.classification })) });
+    expect(mock.db.readingStatus.update).not.toHaveBeenCalled();
   });
 });
 describe("page operations", () => {

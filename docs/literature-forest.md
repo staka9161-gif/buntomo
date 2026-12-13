@@ -81,8 +81,12 @@ without adding pages or changing the actual growth stage.
   renders individual selectable trees. Map geometry and HTML markers share the
   same aspect-ratio plane, including mobile letterboxing.
 - Completed books link directly to `/books/[id]/read?settings=1` using the label
-  "地域・年代・ジャンル設定". Reading progress and classification APIs are unchanged.
-- `/api/me/literature-forest`: own reading/completed trees.
+  "地域・年代・ジャンル設定".
+- `/api/me/literature-forest`: own reading/completed trees. GET with
+  `?suggestions=1` also returns drafts for unplaced books. POST accepts 1-100
+  confirmed placements. It checks each current reading ID and book ID against
+  the session owner, then inserts in one transaction. Conflicts return 409;
+  initial placement never overwrites an existing classification.
 - `/api/me/literature-forest/[bookId]`: own tree GET/classification PATCH.
 - `/api/me/literature-forest/[bookId]/progress`: idempotent +/-1 POST.
 - Existing PATCH `/api/me/readings/[id]` remains the page-count editor.
@@ -98,6 +102,25 @@ Positions are deterministic within a region's largest land polygon, using the
 book ID, not actual book/author coordinates. Overview counts cluster trees;
 region selection shows individual trees. Keyboard controls and select menus
 provide alternatives for small regions. Motion respects reduced-motion settings.
+
+## Classification suggestions
+
+The unplaced shelf and first-time reading settings use editable drafts, not
+saved tree records. Reading can proceed without placement. The user must
+confirm before saving; existing classifications always take priority.
+
+`lib/literature-forest/suggest.ts` matches both title and author against a local
+snapshot of [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access)
+(structured data, CC0). The country's origin or an explicitly labeled author
+nationality can suggest a world region. Japanese prefectures use a known
+setting or a place in the bibliography, not the publisher's address. An
+edition date is only offered as an opt-in alternative when no work year is
+available. Genre candidates can also use explicit NDC fields, title, and
+description when available. Only the draft and its sources are exposed.
+
+Run `node scripts/prepare-forest-books.mjs` manually to refresh `works.json`
+and review the diff and tests. This queries Wikidata using a fixed list of
+authors, not user records. No runtime external API request or API key is needed.
 
 ## Migration Safety
 
@@ -118,7 +141,8 @@ node scripts/forest-preview.mjs --production
 ```
 
 The last command serves `http://127.0.0.1:3128/books/forest-demo/read`.
-Add `--atlas` for additional fictional map/timeline/strip test books. These are
+Add `--atlas` for additional fictional map/timeline/strip test books and
+`--suggestions` for sample drafts at `/mypage/forest/unplaced`. These are
 explicitly local fixtures, not imported real user or production reading records.
 This is an isolated UI preview with in-memory fixtures, not a database-backed
 login or persistence test. It overrides all DB URLs to an unused localhost port,

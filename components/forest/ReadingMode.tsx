@@ -25,6 +25,7 @@ import {
   type ForestEntry,
 } from "@/lib/literature-forest/model";
 import ClassificationForm from "./ClassificationForm";
+import { placeBooks } from "./place-books";
 import TreeIllustration from "./TreeIllustration";
 import styles from "./forest.module.css";
 
@@ -54,6 +55,7 @@ function ReadingModeContent({ bookId, initialEditing }: { bookId: string; initia
   const [error, setError] = useState("");
   const [needsLogin, setNeedsLogin] = useState(false);
   const [editing, setEditing] = useState(initialEditing);
+  const [deferred, setDeferred] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [pending, setPending] = useState<Operation | null>(null);
@@ -142,24 +144,27 @@ function ReadingModeContent({ bookId, initialEditing }: { bookId: string; initia
   }, [load, pending]);
 
   const saveClassification = async (classification: Classification) => {
+    if (!tree) throw new Error("本を再読み込みしてください");
     if (busyRef.current || pending) throw new Error("保存中の操作を確認してください");
     busyRef.current = true;
     setBusy(true);
     setSaved(false);
     cancelRead();
     try {
-      const response = await fetch(apiUrl(endpoint), {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(classification),
-      });
-      clearUnavailable(response.status);
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "分類を保存できませんでした");
-        throw new Error(data.error || "分類を保存できませんでした");
+      if (!tree.classification) {
+        await placeBooks([{ bookId, readingStatusId: tree.readingStatusId, classification }]);
+        setTree({ ...tree, classification, suggestion: undefined });
+      } else {
+        const response = await fetch(apiUrl(endpoint), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(classification),
+        });
+        clearUnavailable(response.status);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "分類を保存できませんでした");
+        setTree(data.tree);
       }
-      setTree(data.tree);
       setEditing(false);
       setError("");
       setSaved(true);
@@ -229,7 +234,7 @@ function ReadingModeContent({ bookId, initialEditing }: { bookId: string; initia
         }
         throw new Error(data.error || "保存を確認できませんでした");
       }
-      setTree(data.tree);
+      setTree({ ...data.tree, suggestion: data.tree.classification ? undefined : tree.suggestion });
       setPending(null);
       setSaved(true);
       try {
@@ -308,7 +313,7 @@ function ReadingModeContent({ bookId, initialEditing }: { bookId: string; initia
   const classification = tree.classification;
   const genre = genres.find((g) => g.id === classification?.mainGenreId);
   const showSettings =
-    editing || (!classification && tree.status === "READING");
+    editing || (!deferred && !classification && tree.status === "READING");
   const blocked = busy || !!pending;
   return (
     <div className={`${styles.surface} mx-auto max-w-3xl px-4 py-6`}>
@@ -349,11 +354,19 @@ function ReadingModeContent({ bookId, initialEditing }: { bookId: string; initia
       </div>
       {showSettings ? (
         <ClassificationForm
+          key={tree.readingStatusId + (classification ? ":edit" : ":new")}
           initial={classification}
+          suggestion={tree.suggestion}
+          submitLabel={!classification && tree.status === "READING" ? "保存して読む" : "設定を保存"}
+          cancelLabel={!classification && tree.status === "READING" ? "あとで設定する" : "キャンセル"}
           onSave={saveClassification}
           onCancel={() => {
-            if (classification) setEditing(false);
-            else window.location.assign(`/books/${encodeURIComponent(bookId)}`);
+            if (!classification && tree.status === "COMPLETED") {
+              window.location.assign(`/books/${encodeURIComponent(bookId)}`);
+              return;
+            }
+            setDeferred(true);
+            setEditing(false);
           }}
         />
       ) : (

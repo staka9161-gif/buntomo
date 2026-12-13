@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { suggestClassification } from "./suggest";
 import {
   catalogVersion,
   nextPage,
@@ -30,10 +31,15 @@ const readingSelect = {
   totalPages: true,
   book: { select: bookSelect },
 } as const;
+const withBibliography = {
+  ...readingSelect,
+  book: { select: { ...bookSelect, publishedDate: true, description: true, sourceData: true } },
+} as const;
 type Reading = Prisma.ReadingStatusGetPayload<{ select: typeof readingSelect }>;
 function entry(
   reading: Reading,
   classification: Classification | null,
+  suggest = false,
 ): ForestEntry {
   if (!reading.book || !reading.bookId)
     throw new ForestError("本が見つかりません", 404);
@@ -47,13 +53,14 @@ function entry(
     totalPages: reading.totalPages,
     status: reading.status,
     classification,
+    ...(suggest && !classification ? { suggestion: suggestClassification(reading.book) } : {}),
   };
 }
 function classificationOf(value: unknown): Classification | null {
   if (!value) return null;
   return parseClassification(value);
 }
-export async function listForest(userId: string): Promise<ForestEntry[]> {
+export async function listForest(userId: string, suggest = false): Promise<ForestEntry[]> {
   const [readings, metadata] = await Promise.all([
     prisma.readingStatus.findMany({
       where: {
@@ -61,7 +68,7 @@ export async function listForest(userId: string): Promise<ForestEntry[]> {
         status: { in: ["READING", "COMPLETED"] },
         bookId: { not: null },
       },
-      select: readingSelect,
+      select: suggest ? withBibliography : readingSelect,
       orderBy: { updatedAt: "desc" },
     }),
     prisma.literatureTree.findMany({ where: { userId } }),
@@ -69,22 +76,58 @@ export async function listForest(userId: string): Promise<ForestEntry[]> {
   const byBook = new Map(metadata.map((tree) => [tree.bookId, tree]));
   return readings
     .filter((r) => r.book && r.bookId)
-    .map((r) => entry(r, classificationOf(byBook.get(r.bookId!))));
+    .map((r) => entry(r, classificationOf(byBook.get(r.bookId!)), suggest));
 }
 export async function getForestEntry(
   userId: string,
   bookId: string,
+  suggest = false,
 ): Promise<ForestEntry> {
   const reading = await prisma.readingStatus.findFirst({
     where: { userId, bookId, status: { in: ["READING", "COMPLETED"] } },
-    select: readingSelect,
+    select: suggest ? withBibliography : readingSelect,
   });
   if (!reading?.book)
     throw new ForestError("読みかけ・読了済みの本が見つかりません", 404);
   const tree = await prisma.literatureTree.findUnique({
     where: { userId_bookId: { userId, bookId } },
   });
-  return entry(reading, classificationOf(tree));
+  return entry(reading, classificationOf(tree), suggest);
+}
+
+// Initial placement is insert-only. A stale preview must never overwrite an edit.
+export async function placeUnclassified(userId: string, input: unknown) {
+  if (!Array.isArray(input) || !input.length || input.length > 100)
+    throw new ForestError("1〜100冊を選択してください");
+  const expected = new Map<string, string>();
+  const rows = input.map(item => {
+    const { bookId, readingStatusId, classification } = item ?? {};
+    if (typeof bookId !== "string" || !bookId || bookId.length > 100 ||
+        typeof readingStatusId !== "string" || !readingStatusId || readingStatusId.length > 100 ||
+        expected.has(bookId)) throw new ForestError("本の指定が不正です");
+    expected.set(bookId, readingStatusId);
+    try {
+      return { userId, bookId, ...parseClassification(classification), genreCatalogVersion: catalogVersion };
+    } catch (error) {
+      throw new ForestError(error instanceof Error ? error.message : "分類を確認してください");
+    }
+  });
+  const conflict = new ForestError("本棚または設定が変更されました。再読み込みしてください。", 409);
+  try {
+    await prisma.$transaction(async tx => {
+      const owned = await tx.readingStatus.findMany({
+        where: { userId, bookId: { in: [...expected.keys()] }, status: { in: ["READING", "COMPLETED"] } },
+        select: { id: true, bookId: true },
+      });
+      if (owned.length !== rows.length ||
+          owned.some(r => !r.bookId || expected.get(r.bookId) !== r.id)) throw conflict;
+      await tx.literatureTree.createMany({ data: rows });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (err) {
+    if (["P2002", "P2003", "P2034"].includes((err as {code: string}).code)) throw conflict;
+    throw err;
+  }
+  return rows.length;
 }
 export async function saveClassification(
   userId: string,

@@ -105,6 +105,18 @@ if (build) {
     ),
   ];
   const operations = new Map();
+  if (process.argv.includes("--suggestions")) {
+    const draft = { ...japanese, era: "", prefectureCode: null, mainGenreId: "" };
+    const samples = [
+      ["snow", "雪国", "川端 康成", "Q1376060", { ...draft, prefectureCode: "JP-15", era: "1935", mainGenreId: "fiction", subgenreIds: ["fiction_4578faadb003"] }],
+      ["solitude", "百年の孤独", "ガルシア＝マルケス", "Q178869", { ...draft, literatureScope: "world", countryCode: "CO", era: "1967", mainGenreId: "fiction", subgenreIds: ["fiction_c76deecce38f"] }],
+      ["tech", "プログラミング入門", "ローカル検証用", undefined, { ...draft, mainGenreId: "technology" }],
+    ];
+    for (const [id, title, author, wikidataId, value] of samples) {
+      trees.push({ ...makeTree("fixture-" + id, title, 12, 230, "READING", null), author,
+        suggestion: { draft: value, sources: [wikidataId ? "作品辞書" : "書名・内容紹介（推定）"], wikidataId, editionYear: wikidataId ? undefined : "2020" } });
+    }
+  }
   if (process.argv.includes("--atlas")) {
     const genreCatalog = JSON.parse(
       readFileSync(
@@ -215,7 +227,20 @@ if (build) {
             accountStatus: "active",
           },
         });
-      if (pathname === "/api/me/literature-forest") return json(res, { trees });
+      if (pathname === "/api/me/literature-forest") {
+        if (req.method === "POST") {
+          const items = await body();
+          const targets = items.map(item => trees.find(t =>
+            t.bookId === item.bookId && t.readingStatusId === item.readingStatusId && !t.classification));
+          if (targets.some(t => !t)) return json(res, { error: "再読み込みしてください" }, 409);
+          targets.forEach((t, i) => {
+            t.classification = items[i].classification;
+            delete t.suggestion;
+          });
+          return json(res, { count: items.length }, 201);
+        }
+        return json(res, { trees });
+      }
       const match = pathname.match(
         /^\/api\/me\/literature-forest\/([^/]+)(\/progress)?$/,
       );
