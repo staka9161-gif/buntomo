@@ -3,14 +3,15 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useSession } from "next-auth/react";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { FiArrowLeft, FiCamera, FiCrop, FiImage, FiLock, FiPlus, FiX } from "react-icons/fi";
+import { useEffect, useRef, useState } from "react";
+import { FiArrowLeft, FiCrop, FiLock, FiPlus, FiX } from "react-icons/fi";
 import { blankCandidate, similarity } from "@/lib/book-photo/candidates";
 import { createScanner, decodePhoto } from "@/lib/book-photo/scanner";
 import CandidateEditor from "./CandidateEditor";
 import { EditionInfo } from "./EditionPicker";
 import { newChoice, readingLabels, registerChoice, selectedBooks, type Choice, type ShelfEntry } from "@/lib/book-photo/registration";
 import CropReader from "./CropReader";
+import PhotoCapture from "./PhotoCapture";
 import PhotoGuide, { BooksIllustration } from "./PhotoGuide";
 
 type Page = {
@@ -41,8 +42,6 @@ export default function PhotoReader({ surnames }: { surnames: string[] }) {
 }
 
 function PhotoSession({ surnames, userId }: { surnames: string[]; userId?: string }) {
-  const camera = useRef<HTMLInputElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const task = useRef<AbortController | null>(null);
   const nextId = useRef(0);
   const [pages, setPages] = useState<Page[]>([]);
@@ -133,9 +132,7 @@ function PhotoSession({ surnames, userId }: { surnames: string[]; userId?: strin
     setSummary("");
   }
 
-  async function choose(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
+  async function choose(files: File[]) {
     if (task.current || submission.current || !files.length) return;
     const controller = new AbortController();
     task.current = controller;
@@ -205,7 +202,7 @@ function PhotoSession({ surnames, userId }: { surnames: string[]; userId?: strin
         {shelfError} <button type="button" className="underline" onClick={() => { setShelfError(""); setRetry(n => n + 1); }}>再試行</button>
       </div>}
       {userId && !shelf && !shelfError && <p role="status" className="mt-3 text-sm">登録済みの本を確認中…</p>}
-      <fieldset disabled={!!saving || (!!userId && !shelf)} className="min-w-0">
+      <fieldset disabled={!!saving} className="min-w-0">
         <section className="mt-4 border-y border-border-subtle py-5">
           {!pages.length && !progress && (
             <div className="mb-5 flex flex-col items-center gap-4 sm:flex-row sm:justify-center sm:gap-8">
@@ -216,8 +213,6 @@ function PhotoSession({ surnames, userId }: { surnames: string[]; userId?: strin
               </div>
             </div>
           )}
-          <input ref={camera} className="hidden" type="file" accept="image/*" capture="environment" aria-label="カメラで撮影" onChange={choose} />
-          <input ref={picker} className="hidden" type="file" accept="image/*" multiple aria-label="写真を複数選択" onChange={choose} />
           {progress ? (
             <div className="flex items-center gap-4">
               <div className="min-w-0 flex-1">
@@ -228,14 +223,7 @@ function PhotoSession({ surnames, userId }: { surnames: string[]; userId?: strin
               <button type="button" className="btn-secondary shrink-0" onClick={cancel}>中止</button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              <button type="button" className="btn-primary flex min-h-12 items-center justify-center gap-2 px-1 tracking-normal" onClick={() => camera.current?.click()}>
-                <FiCamera aria-hidden size={18} />カメラで撮影
-              </button>
-              <button type="button" className="btn-secondary flex min-h-12 items-center justify-center gap-2 px-1 tracking-normal" onClick={() => picker.current?.click()}>
-                <FiImage aria-hidden size={18} />写真を選ぶ<span className="hidden sm:inline">（複数可）</span>
-              </button>
-            </div>
+            <PhotoCapture onFiles={choose} />
           )}
           <div className="mt-3 text-xs leading-5 text-ink-muted">
             <p className="flex items-start gap-1.5"><FiLock className="mt-1 shrink-0" aria-hidden />複数枚に対応。写真は端末内で処理し、送信しません。</p>
@@ -267,7 +255,7 @@ function PhotoSession({ surnames, userId }: { surnames: string[]; userId?: strin
                 onClick={() => setPages(prev => prev.filter(p => p.id !== page.id))}><FiX size={18} /></button>
             </div>
             {page.note && <p role="alert" className="text-sm text-accent">{page.note}</p>}
-            <fieldset className="min-w-0 space-y-3" disabled={locked}>
+            <fieldset className="min-w-0 space-y-3" disabled={locked || (!!userId && !shelf)}>
               {page.books.map((book, j) => (
                 <CandidateEditor key={j} book={book} index={j} warning={similarity(book, books)} extraLines={page.extraLines}
                   selected={selected} shelf={shelf ?? []}
