@@ -1,25 +1,38 @@
-export function cameraError(error: unknown) {
+export type CameraIssue = { message: string; kind?: "permission" | "unavailable" | "insecure" };
+
+export function cameraError(error: unknown): CameraIssue {
   switch ((error as { name?: string } | null)?.name) {
     case "NotAllowedError":
     case "SecurityError":
-      return "カメラへのアクセスが許可されていません。";
+      return { message: "カメラへのアクセスが許可されていません。", kind: "permission" };
     case "NotFoundError":
     case "OverconstrainedError":
-      return "利用できるカメラが見つかりません。";
+      return { message: "利用できるカメラが見つかりません。" };
     case "NotReadableError":
     case "AbortError":
-      return "カメラを使用中のアプリを閉じて、もう一度お試しください。";
+      return { message: "カメラを使用中のアプリを閉じて、もう一度お試しください。" };
     default:
-      return "カメラを起動できませんでした。";
+      return { message: "カメラを起動できませんでした。" };
+  }
+}
+
+async function requestVideo(signal: AbortSignal) {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 2400 }, height: { ideal: 1800 } },
+    });
+  } catch (error) {
+    // Some camera implementations reject even preferred (non-mandatory) constraints.
+    const name = (error as { name?: string } | null)?.name;
+    if (signal.aborted || (name !== "OverconstrainedError" && name !== "TypeError")) throw error;
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: true });
   }
 }
 
 export async function startCamera(video: HTMLVideoElement, signal: AbortSignal, interrupted: () => void) {
   signal.throwIfAborted();
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: { ideal: "environment" }, width: { ideal: 2400 }, height: { ideal: 1800 } },
-  });
+  const stream = await requestVideo(signal);
   let stopped = false;
   function stop() {
     if (stopped) return;

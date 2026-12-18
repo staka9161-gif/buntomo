@@ -66,10 +66,41 @@ describe("photo camera", () => {
   it("distinguishes a blocked request from a busy or missing camera", async () => {
     const { controller, video, getUserMedia } = camera();
     getUserMedia.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
-    expect(await startCamera(video, controller.signal, vi.fn()).catch(cameraError)).toContain("許可");
+    expect(await startCamera(video, controller.signal, vi.fn()).catch(cameraError)).toMatchObject({
+      message: expect.stringContaining("許可"), kind: "permission",
+    });
+    expect(getUserMedia).toHaveBeenCalledOnce();
     expect(video.play).not.toHaveBeenCalled();
-    expect(cameraError({ name: "NotReadableError" })).toContain("使用中");
-    expect(cameraError({ name: "NotFoundError" })).toContain("見つかりません");
+    expect(cameraError({ name: "NotReadableError" }).message).toContain("使用中");
+    expect(cameraError({ name: "NotFoundError" }).message).toContain("見つかりません");
+  });
+
+  it.each(["OverconstrainedError", "TypeError"])("tries plain video once after %s", async name => {
+    const { controller, video, getUserMedia, track } = camera();
+    getUserMedia.mockRejectedValueOnce(new DOMException("", name));
+    await startCamera(video, controller.signal, vi.fn());
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(getUserMedia).toHaveBeenLastCalledWith({ video: true, audio: false });
+    expect(video.play).toHaveBeenCalledOnce();
+    controller.abort();
+    expect(track.stop).toHaveBeenCalledOnce();
+  });
+
+  it("does not retry after closing the preview", async () => {
+    const { controller, video, getUserMedia } = camera();
+    getUserMedia.mockRejectedValueOnce(new DOMException("", "OverconstrainedError"));
+    const pending = startCamera(video, controller.signal, vi.fn());
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "OverconstrainedError" });
+    expect(getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it("shows permission help if the plain video request is denied", async () => {
+    const { controller, video, getUserMedia } = camera();
+    getUserMedia.mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(new DOMException("", "SecurityError"));
+    expect(await startCamera(video, controller.signal, vi.fn()).catch(cameraError)).toMatchObject({ kind: "permission" });
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(video.play).not.toHaveBeenCalled();
   });
 
   it("passes one portrait JPEG to the existing file pipeline and releases the canvas", async () => {

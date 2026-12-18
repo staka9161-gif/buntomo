@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FiCamera, FiImage, FiRefreshCw, FiX } from "react-icons/fi";
-import { cameraError, captureFrame, startCamera } from "@/lib/book-photo/camera";
+import { cameraError, captureFrame, startCamera, type CameraIssue } from "@/lib/book-photo/camera";
+import CameraHelp, { OpenInBrowser } from "./CameraHelp";
 
 type Photos = (files: File[]) => void;
 
@@ -25,8 +26,8 @@ export default function PhotoCapture({ onFiles }: { onFiles: Photos }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const active = useRef<AbortController | null>(null);
-  const [state, setState] = useState<"starting" | "ready" | "capturing" | "error">("starting");
-  const [message, setMessage] = useState("");
+  const [state, setState] = useState<"starting" | "ready" | "capturing" | CameraIssue>("starting");
+  const issue = typeof state === "object" ? state : null;
 
   const stop = useCallback(() => {
     active.current?.abort();
@@ -36,17 +37,17 @@ export default function PhotoCapture({ onFiles }: { onFiles: Photos }) {
   function close() {
     stop();
     dialog.current?.close();
+    setState("starting");
   }
 
-  const fail = useCallback((text: string) => {
+  const fail = useCallback((problem: CameraIssue) => {
     stop();
-    setMessage(text);
-    setState("error");
+    setState(problem);
   }, [stop]);
 
   useEffect(() => {
     const pause = () => {
-      if (active.current) fail("カメラを停止しました。");
+      if (active.current) fail({ message: "カメラを停止しました。" });
     };
     const visibility = () => { if (document.hidden) pause(); };
     window.addEventListener("pagehide", pause);
@@ -61,17 +62,21 @@ export default function PhotoCapture({ onFiles }: { onFiles: Photos }) {
   async function open() {
     if (active.current || !dialog.current || !video.current) return;
     if (!dialog.current.open) dialog.current.showModal();
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      fail("このブラウザではカメラを直接開けません。");
+    if (!window.isSecureContext) {
+      fail({ kind: "insecure", message: "カメラの起動には安全な接続（HTTPS）が必要です。撮影済みの写真も使えます。" });
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      fail({ kind: "unavailable", message: "ここではカメラを直接開けません。標準カメラで撮影するか、写真を選んでください。" });
       return;
     }
     setState("starting");
     const controller = new AbortController();
     active.current = controller;
-    const timeout = window.setTimeout(() => fail("カメラの起動に時間がかかっています。"), 20000);
+    const timeout = window.setTimeout(() => fail({ message: "カメラの起動に時間がかかっています。" }), 20000);
     controller.signal.addEventListener("abort", () => window.clearTimeout(timeout), { once: true });
     try {
-      await startCamera(video.current, controller.signal, () => fail("カメラが切断されました。"));
+      await startCamera(video.current, controller.signal, () => fail({ message: "カメラが切断されました。" }));
       if (!controller.signal.aborted) setState("ready");
     } catch (error) {
       if (!controller.signal.aborted) fail(cameraError(error));
@@ -93,7 +98,7 @@ export default function PhotoCapture({ onFiles }: { onFiles: Photos }) {
       const file = await captureFrame(video.current);
       if (!signal.aborted) accept([file]);
     } catch {
-      if (!signal.aborted) fail("写真を撮れませんでした。もう一度お試しください。");
+      if (!signal.aborted) fail({ message: "写真を撮れませんでした。もう一度お試しください。" });
     }
   }
 
@@ -111,23 +116,19 @@ export default function PhotoCapture({ onFiles }: { onFiles: Photos }) {
           <button type="button" aria-label="カメラを閉じる" onClick={close} className="grid size-11 place-items-center"><FiX size={21} /></button>
         </div>
         <video ref={video} playsInline autoPlay muted aria-label="カメラのプレビュー"
-          className={state === "error" ? "hidden" : "h-[min(55dvh,560px)] w-full rounded bg-black object-contain"} />
-        {state === "error" ? (
+          className={issue ? "hidden" : "h-[min(55dvh,560px)] w-full rounded bg-black object-contain"} />
+        {issue ? (
           <div className="space-y-3 text-sm leading-6">
-            <p role="alert" className="font-medium text-accent">{message}</p>
-            <details className="space-y-1" open={message.includes("許可") || message.includes("ブラウザ")}>
-              <summary className="cursor-pointer font-medium">iPhoneでカメラを許可するには</summary>
-              <p>Safariのページメニューから「Webサイトの設定」を開き、このサイトの「カメラ」を「許可」にしてください。</p>
-              <p>項目がない場合は、iPhoneの「設定」→「アプリ」→「Safari」→「カメラ」で「確認」を選び、もう一度お試しください。</p>
-              <p className="text-ink-muted">アプリ内で開いている場合は、Safariで開き直してください。</p>
-              <a className="inline-block py-1 text-status-success underline" target="_blank" rel="noreferrer"
-                href="https://support.apple.com/ja-jp/guide/iphone/iphb01fc3c85/ios">Safariの設定を確認（Appleサポート）</a>
-            </details>
-            <button type="button" className="btn-primary flex min-h-12 w-full items-center justify-center gap-2 tracking-normal" onClick={open}>
-              <FiRefreshCw aria-hidden />もう一度試す
-            </button>
+            <p role="alert" className="font-medium text-accent">{issue.message}</p>
+            {issue.kind !== "unavailable" && issue.kind !== "insecure" && <>
+              <CameraHelp expanded={issue.kind === "permission"} />
+              <button type="button" className="btn-primary flex min-h-12 w-full items-center justify-center gap-2 tracking-normal" onClick={open}>
+                <FiRefreshCw aria-hidden />もう一度試す
+              </button>
+            </>}
             <FilePicker camera onFiles={accept} />
             <FilePicker onFiles={accept} />
+            {issue.kind === "unavailable" && <OpenInBrowser />}
           </div>
         ) : state === "starting" ? (
           <p role="status" className="mt-3 text-center text-sm">カメラを起動中です。許可を求められたら「許可」を選んでください。</p>
