@@ -4,6 +4,7 @@ import { startTransition, Suspense, useCallback, useEffect, useRef, useState } f
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { FiCamera, FiChevronRight } from "react-icons/fi";
 import { apiUrl } from "@/lib/api";
 import IsbnSearchPanel from "@/components/book/IsbnSearchPanel";
 
@@ -309,6 +310,14 @@ function BookSearchClient() {
         {searchError && <p role="alert" className="text-sm text-red-700">{searchError}</p>}
         {loading && <p role="status" className="text-sm text-[var(--color-ink-muted)]">検索中...</p>}
         <IsbnSearchPanel />
+        <Link href="/books/photo" prefetch={false} className="flex items-center gap-3 rounded-lg border border-border-subtle bg-bg-elevated px-4 py-3 hover:border-accent">
+          <FiCamera aria-hidden size={21} className="shrink-0 text-accent" />
+          <span className="flex flex-1 flex-wrap items-baseline gap-x-3">
+            <span className="text-sm font-medium">写真で追加</span>
+            <span className="text-xs text-ink-muted">表紙・背表紙を読み取る</span>
+          </span>
+          <FiChevronRight aria-hidden size={18} />
+        </Link>
       </div>
 
       {/* 手動登録ボタン */}

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { requireActiveUser } from "@/lib/active-user";
 import { isValidTotalPages } from "@/lib/reading-pages";
+import { createReading } from "@/lib/reading-registration";
 
 export async function GET(request: NextRequest) {
   try {
@@ -200,17 +201,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "既にこの本は登録されています" }, { status: 409 });
     }
 
-    const reading = await prisma.readingStatus.create({
-      data: {
-        userId: myId,
-        bookId,
-        status: status.toUpperCase(),
-        totalPages: totalPages ?? (book.totalPages > 0 ? book.totalPages : null),
-        startedAt: status.toUpperCase() === "READING" ? new Date() : null,
-        completedAt: status.toUpperCase() === "COMPLETED" ? new Date() : null,
-      },
-      include: { book: true },
-    });
+    const reading = await createReading(prisma, myId, book, status.toUpperCase(), totalPages);
 
     return NextResponse.json({ reading }, { status: 201 });
   } catch (e) {
