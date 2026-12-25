@@ -28,10 +28,20 @@ async function drawPhoto(file: File, canvas: HTMLCanvasElement, signal: AbortSig
   }
 }
 
+async function readSymbols(pixels: ImageData) {
+  const bars = await readBarcodes(pixels, { formats: ["EAN13", "ISBN"] });
+  return bars.map(bar => bar.text);
+}
+
+export async function decodeCameraFrame(pixels: ImageData) {
+  const symbols = await readSymbols(pixels);
+  const codes = bookBarcodes(symbols);
+  return { codes, priceOnly: !codes.length && symbols.some(value => /^192\d{10}$/.test(value)) };
+}
+
 export async function decodeBarcodes(pixels: ImageData, checkShadows = true) {
-  const read = () => readBarcodes(pixels, { formats: ["EAN13", "ISBN"] });
-  const bars = await read();
-  const codes = bookBarcodes(bars.map(bar => bar.text));
+  const bars = await readSymbols(pixels);
+  const codes = bookBarcodes(bars);
   // Multiple labels may be lit unevenly. Retry shadows without darkening
   // the original photo used for OCR or losing codes from brighter regions.
   if (checkShadows && (bars.length > 2 || !codes.length)) {
@@ -40,7 +50,7 @@ export async function decodeBarcodes(pixels: ImageData, checkShadows = true) {
       const dark = data[i] + 2 * data[i + 1] + data[i + 2] < 4 * 52;
       data[i] = data[i + 1] = data[i + 2] = dark ? 0 : 255;
     }
-    return bookBarcodes([...codes, ...(await read()).map(bar => bar.text)]);
+    return bookBarcodes([...codes, ...await readSymbols(pixels)]);
   }
   return codes;
 }

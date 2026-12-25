@@ -260,7 +260,10 @@ export default function IsbnSearchPanel() {
           </label>
         </fieldset>
       )}
-      <p className="text-xs text-ink-muted">映像・写真は端末内で処理し、ISBNだけを検索に使います。</p>
+      <div className="space-y-1 text-xs text-ink-muted">
+        <p>バーコードが2段の場合は、<strong className="text-status-success">上段（ISBN）</strong>をスキャンします。</p>
+        <p>映像・写真は端末内で処理し、ISBNだけを検索に使います。</p>
+      </div>
       <section aria-label="ISBN検索結果" className="min-w-0 space-y-3 outline-none empty:hidden" ref={resultRef} tabIndex={-1}>
       {choices.length > 1 && (
         <div className="space-y-1">

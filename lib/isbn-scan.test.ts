@@ -4,7 +4,7 @@ import { prepareZXingModule as prepareWriter, writeBarcode } from "zxing-wasm/wr
 import { describe, expect, it } from "vitest";
 import { findLabels } from "./isbn-regions";
 import { readStripes } from "./isbn-stripes";
-import { decodeBarcodes } from "./isbn-photo";
+import { decodeBarcodes, decodeCameraFrame } from "./isbn-photo";
 import { bookBarcodes, printedIsbns } from "./isbn-scan";
 
 describe("ISBN camera input", () => {
@@ -24,7 +24,17 @@ describe("ISBN camera input", () => {
         }
       }
     }
-    expect(await decodeBarcodes({ width, height, data, colorSpace: "srgb" })).toEqual(["9784152089267"]);
+    const frame: ImageData = { width, height, data, colorSpace: "srgb" };
+    expect(await decodeBarcodes(frame)).toEqual(["9784152089267"]);
+    expect(await decodeCameraFrame(frame)).toEqual({ codes: ["9784152089267"], priceOnly: false });
+
+    const topOnly = data.slice();
+    topOnly.fill(255, 120 * width * 4);
+    expect(await decodeCameraFrame({ ...frame, data: topOnly })).toEqual({ codes: ["9784152089267"], priceOnly: false });
+    const bottomOnly = data.slice();
+    bottomOnly.fill(255, 0, 120 * width * 4);
+    expect(await decodeCameraFrame({ ...frame, data: bottomOnly })).toEqual({ codes: [], priceOnly: true });
+    expect(await decodeBarcodes({ ...frame, data: bottomOnly })).toEqual([]);
   });
 
   it("matches a small blurred EAN label, not a price or a single stripe", async () => {

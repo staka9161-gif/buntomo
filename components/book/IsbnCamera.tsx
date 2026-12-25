@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FiCamera, FiX } from "react-icons/fi";
+import { FiCamera, FiCheckCircle, FiX, FiXCircle } from "react-icons/fi";
 
 interface Props {
   onRead: (codes: string[]) => void;
@@ -9,12 +9,31 @@ interface Props {
   onClose: () => void;
 }
 
+const bars = "repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 5px,currentColor 5px 6px,transparent 6px 8px,currentColor 8px 12px,transparent 12px 14px,currentColor 14px 16px,transparent 16px 20px)";
+
+function BarcodeGuide() {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 flex h-[30%] items-center justify-center">
+      <div className="grid grid-cols-[auto_auto_1fr] items-center gap-x-2 gap-y-1 rounded-md bg-white px-3 py-2 text-left text-xs">
+        <FiCheckCircle aria-hidden className="text-status-success" size={16} />
+        <span aria-hidden className="h-5 w-16 rounded-sm border-2 border-status-success p-0.5">
+          <span className="block size-full" style={{ background: bars }} />
+        </span>
+        <span className="font-bold text-status-success">上段：ISBN（978・979）</span>
+        <FiXCircle aria-hidden className="text-ink-muted" size={16} />
+        <span aria-hidden className="mx-1 h-3 text-ink-faint" style={{ background: bars }} />
+        <span className="text-ink-muted">下段：価格（192）</span>
+      </div>
+    </div>
+  );
+}
+
 export default function IsbnCamera({ onRead, onClose, onPhoto }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
-  const [guide, setGuide] = useState<"aim" | "closer" | "hold">("aim");
+  const [guide, setGuide] = useState<"aim" | "closer" | "hold" | "price">("aim");
   const [pending, setPending] = useState(false);
   const capturing = useRef(false);
   const callbacks = useRef({ onRead, onClose, onPhoto });
@@ -70,7 +89,7 @@ export default function IsbnCamera({ onRead, onClose, onPhoto }: Props) {
         await player.play();
         if (disposed) return;
         setReady(true);
-        const { decodeBarcodes } = await import("@/lib/isbn-photo");
+        const { decodeCameraFrame } = await import("@/lib/isbn-photo");
         const { findLabels } = await import("@/lib/isbn-regions");
         const { readStripes } = await import("@/lib/isbn-stripes");
         if (disposed) return;
@@ -95,7 +114,8 @@ export default function IsbnCamera({ onRead, onClose, onPhoto }: Props) {
             if (!capturing.current && player.readyState >= 2 && player.currentTime !== lastTime && player.videoWidth) {
               lastTime = player.currentTime;
               const pixels = sample(1100);
-              let codes = await decodeBarcodes(pixels, false);
+              const frameResult = await decodeCameraFrame(pixels);
+              let codes = frameResult.codes;
               if (disposed) return;
               if (capturing.current) {
                 timer = window.setTimeout(frame, 140);
@@ -111,7 +131,7 @@ export default function IsbnCamera({ onRead, onClose, onPhoto }: Props) {
               }
               if (!codes.length) tryLabels(pixels);
               if (!codes.length && pixels.width > 640) tryLabels(sample(432));
-              setGuide(codes.length ? "hold" : !relativeWidth ? "aim" :
+              setGuide(codes.length ? "hold" : frameResult.priceOnly ? "price" : !relativeWidth ? "aim" :
                 relativeWidth < .45 ? "closer" : "hold");
               if (codes.length && previous.some(code => codes.includes(code))) {
                 stop();
@@ -173,20 +193,22 @@ export default function IsbnCamera({ onRead, onClose, onPhoto }: Props) {
       </div>
       <div hidden={!!error} className="relative aspect-square overflow-hidden bg-black">
         <video ref={video} autoPlay muted playsInline className="size-full object-cover" />
-        <div aria-hidden className={`pointer-events-none absolute inset-x-[5%] inset-y-[30%] grid place-items-center rounded-lg border-2 shadow-[0_0_0_100vmax_#0008] ${guide === "hold" ? "border-emerald-300" : "border-white"}`}>
+        <div aria-hidden className={`pointer-events-none absolute inset-x-[5%] inset-y-[30%] grid place-items-center rounded-lg border-2 shadow-[0_0_0_100vmax_#0008] ${guide === "price" ? "border-amber-300" : guide === "hold" ? "border-emerald-300" : "border-white"}`}>
           {ready && guide === "aim" && (
             <div className="h-[58%] w-[72%] border-x-8 border-white bg-white p-1.5 opacity-45">
-              <div className="size-full" style={{ background: "repeating-linear-gradient(90deg,#111 0 2px,transparent 2px 5px,#111 5px 6px,transparent 6px 8px,#111 8px 12px,transparent 12px 14px,#111 14px 16px,transparent 16px 20px)" }} />
+              <div className="size-full text-black" style={{ background: bars }} />
             </div>
           )}
         </div>
+        <BarcodeGuide />
       </div>
       <div className="space-y-3 p-4 text-center text-sm">
         {error ? <p role="alert">{error}</p> : (
-          <p role="status" className="font-medium">{!ready ? "カメラを起動中…" :
+          <p role="status" className={guide === "price" ? "font-bold text-accent-strong" : "font-medium"}>{!ready ? "カメラを起動中…" :
+            guide === "price" ? "下段は価格です。上段を枠内へ" :
             guide === "closer" ? "もう少し近づけてください" :
             guide === "hold" ? "そのまま動かさずにお待ちください" :
-            "上段のバーコードを見本に合わせてください"}</p>
+            "上段を枠に合わせてください"}</p>
         )}
         {error ? (
           <label className="btn-secondary-sm relative inline-flex cursor-pointer items-center gap-2">
