@@ -287,6 +287,8 @@ function BookSearchClient() {
       <h1 className="mb-6 font-serif text-xl font-medium tracking-[0.05em] text-[var(--color-ink-primary)] md:text-2xl">本を探す</h1>
 
       <div className="mb-4 space-y-4">
+        <IsbnSearchPanel />
+
         <form onSubmit={handleSearch} aria-label="書名・著者名検索">
           <label htmlFor="book-keyword" className="mb-1.5 block text-sm font-medium text-[var(--color-ink-primary)]">
             書名・著者名で検索
@@ -308,7 +310,6 @@ function BookSearchClient() {
 
         {searchError && <p role="alert" className="text-sm text-red-700">{searchError}</p>}
         {loading && <p role="status" className="text-sm text-[var(--color-ink-muted)]">検索中...</p>}
-        <IsbnSearchPanel />
       </div>
 
       {/* 手動登録ボタン */}

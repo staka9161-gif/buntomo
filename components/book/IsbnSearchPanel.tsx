@@ -221,18 +221,6 @@ export default function IsbnSearchPanel() {
 
   return (
     <section aria-label="ISBN検索" className="min-w-0 space-y-3">
-      <form onSubmit={event => { event.preventDefault(); void search(input.trim()); }} aria-label="ISBN検索フォーム">
-        <label htmlFor="book-isbn" className="mb-1.5 block text-sm font-medium text-[var(--color-ink-primary)]">ISBNで検索</label>
-        <div className="flex gap-2">
-          <input id="book-isbn" type="text" value={input} disabled={!!scanning} onChange={event => setInput(event.target.value)}
-            placeholder="例: 9784101006024" maxLength={128} autoCapitalize="characters"
-            className="min-w-0 flex-1 rounded border border-[var(--color-border-subtle)] bg-[var(--color-bg-base)] px-3 py-3 text-base focus:border-[var(--color-accent)] focus:outline-none transition-colors" />
-          <button type="submit" disabled={loading || adding || !!scanning}
-            className="shrink-0 whitespace-nowrap rounded border border-[var(--color-border-subtle)] px-3 py-2 text-sm text-[var(--color-ink-primary)] transition-colors hover:bg-[var(--color-accent-soft)] disabled:opacity-50">
-            {loading ? "検索中..." : "ISBN検索"}
-          </button>
-        </div>
-      </form>
       {camera && <IsbnCamera onRead={handleCodes} onClose={() => setCamera(false)} onPhoto={readPhoto} />}
       {scanning ? (
         <div className="flex min-h-11 items-center justify-between gap-2 text-sm">
@@ -246,10 +234,10 @@ export default function IsbnSearchPanel() {
       ) : (
         <fieldset disabled={loading || adding} className="flex min-w-0 flex-wrap gap-2 disabled:opacity-50">
           <button type="button" onClick={() => setCamera(true)}
-            className="flex min-h-11 grow items-center justify-center gap-1.5 whitespace-nowrap rounded border border-accent/40 bg-accent-soft px-2 text-sm font-medium text-accent-strong">
+            className="flex min-h-11 grow items-center justify-center gap-1.5 whitespace-nowrap rounded border border-accent/40 bg-accent-soft px-1 text-sm min-[350px]:px-2 font-medium text-accent-strong">
             <FiCamera aria-hidden size={17} />バーコードをスキャン
           </button>
-          <label className="relative flex min-h-11 grow items-center justify-center gap-1.5 whitespace-nowrap rounded border border-border-subtle bg-bg-elevated px-2 text-sm focus-within:ring-2 focus-within:ring-accent">
+          <label className="relative flex min-h-11 grow items-center justify-center gap-1.5 whitespace-nowrap rounded border border-border-subtle bg-bg-elevated px-1 text-sm min-[350px]:px-2 focus-within:ring-2 focus-within:ring-accent">
             <FiImage aria-hidden size={16} />写真を選ぶ
             <input type="file" accept="image/*" onChange={event => {
               const file = event.currentTarget.files?.[0];
@@ -264,6 +252,18 @@ export default function IsbnSearchPanel() {
         <p>バーコードが2段の場合は、<strong className="text-status-success">上段（ISBN）</strong>をスキャンします。</p>
         <p>映像・写真は端末内で処理し、ISBNだけを検索に使います。</p>
       </div>
+      <form onSubmit={event => { event.preventDefault(); void search(input.trim()); }} aria-label="ISBN検索フォーム">
+        <label htmlFor="book-isbn" className="mb-1.5 block text-sm font-medium text-[var(--color-ink-primary)]">ISBNで検索</label>
+        <div className="flex gap-2">
+          <input id="book-isbn" type="text" value={input} disabled={!!scanning} onChange={event => setInput(event.target.value)}
+            placeholder="例: 9784101006024" maxLength={128} autoCapitalize="characters"
+            className="min-w-0 flex-1 rounded border border-[var(--color-border-subtle)] bg-[var(--color-bg-base)] px-3 py-3 text-base focus:border-[var(--color-accent)] focus:outline-none transition-colors" />
+          <button type="submit" disabled={loading || adding || !!scanning}
+            className="shrink-0 whitespace-nowrap rounded border border-[var(--color-border-subtle)] px-3 py-2 text-sm text-[var(--color-ink-primary)] transition-colors hover:bg-[var(--color-accent-soft)] disabled:opacity-50">
+            {loading ? "検索中..." : "ISBN検索"}
+          </button>
+        </div>
+      </form>
       <section aria-label="ISBN検索結果" className="min-w-0 space-y-3 outline-none empty:hidden" ref={resultRef} tabIndex={-1}>
       {choices.length > 1 && (
         <div className="space-y-1">
