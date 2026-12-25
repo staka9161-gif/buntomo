@@ -27,6 +27,7 @@ model User {
   isAdmin                 Boolean @default(false)
   visibility              String?
   defaultReviewVisibility String  @default("public")
+  defaultReadingSort      String  @default("recent")
   emailNotifDM            Boolean @default(true)
   emailNotifFriendRequest Boolean @default(true)
   emailNotifFriendAccepted Boolean @default(true)

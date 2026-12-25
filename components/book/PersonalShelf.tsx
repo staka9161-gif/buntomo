@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { FiBookOpen, FiChevronRight, FiFilter, FiSearch, FiX } from "react-icons/fi";
+import { FiBookmark, FiBookOpen, FiCheck, FiChevronRight, FiFilter, FiRefreshCw, FiSearch, FiX } from "react-icons/fi";
+import { isReadingSort, readingSortLabels } from "@/lib/reading-sort";
 import BookCard from "./BookCard";
 import CompletedBookImpressionEditor from "./CompletedBookImpressionEditor";
-import { completionMonth, selectShelf, type ShelfKind, type ShelfSort } from "./shelf";
+import { completionMonth, saveReadingSort, selectShelf, type ShelfKind, type ShelfSort } from "./shelf";
 import { useShelf } from "./useShelf";
 import { ShelfError, ShelfLoading } from "./ShelfState";
 
@@ -33,7 +34,9 @@ function Shelf({ kind, month }: { kind: ShelfKind; month: string }) {
   const shelf = useShelf(kind);
   const [query, setQuery] = useState("");
   const [year, setYear] = useState("");
-  const [sort, setSort] = useState<ShelfSort>(completed ? "newest" : "recent");
+  const [completedSort, setCompletedSort] = useState<ShelfSort>("newest");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [limit, setLimit] = useState(12);
   const counts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -46,8 +49,22 @@ function Shelf({ kind, month }: { kind: ShelfKind; month: string }) {
     }
     return counts;
   }, [completed, shelf.books]);
-  const selected = useMemo(() => selectShelf(shelf.books, query, month || year, sort),
-    [shelf.books, query, month, year, sort]);
+  const selected = useMemo(() => selectShelf(shelf.books, query, month || year, completed ? completedSort : undefined),
+    [shelf.books, query, month, year, completed, completedSort]);
+  const isDefault = shelf.sort === shelf.defaultSort;
+  async function saveDefault() {
+    if (saving || isDefault) return;
+    setSaving(true);
+    setSaveError(false);
+    try {
+      await saveReadingSort(shelf.sort);
+      shelf.setDefaultSort(shelf.sort);
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
   const title = completed ? "読了した本" : "読みかけの本";
   function changePeriod(period: string) {
     if (month) window.history.replaceState(null, "", "/mypage/completed");
@@ -83,23 +100,43 @@ function Shelf({ kind, month }: { kind: ShelfKind; month: string }) {
               {query && <button type="button" title="入力をクリア" aria-label="入力をクリア"
                 className="absolute top-0 right-0 grid size-11 place-items-center" onClick={() => { setQuery(""); setLimit(12); }}><FiX /></button>}
             </div>
-            <select aria-label="並び順" value={sort} onChange={e => { setSort(e.target.value as ShelfSort); setLimit(12); }}
-              className="h-11 rounded-md border border-ink-primary/20 bg-white px-2 text-sm">
-              {completed ? (
-                <>
+            {completed ? (
+              <select aria-label="並び順" value={completedSort} onChange={e => { setCompletedSort(e.target.value as ShelfSort); setLimit(12); }}
+                className="h-11 rounded-md border border-ink-primary/20 bg-white px-2 text-sm">
                   <option value="newest">読了日が新しい順</option>
                   <option value="oldest">読了日が古い順</option>
-                </>
-              ) : (
-                <>
-                  <option value="recent">更新が新しい順</option>
-                  <option value="progress">進捗率が高い順</option>
-                  <option value="remaining">残りページが少ない順</option>
-                </>
-              )}
-              <option value="title">タイトル順</option>
-            </select>
+                  <option value="title">タイトル順</option>
+              </select>
+            ) : (
+              <div className="flex max-w-full flex-wrap items-center gap-2">
+                <div className="flex h-11 max-w-full items-center rounded-md border border-ink-primary/20 bg-white">
+                  <select aria-label="並び順" value={shelf.sort} disabled={saving}
+                    className="h-full min-w-0 rounded-l-md px-2 text-sm"
+                    onChange={e => {
+                      if (!isReadingSort(e.target.value)) return;
+                      shelf.applySort(e.target.value);
+                      setLimit(12);
+                      setSaveError(false);
+                    }}>
+                    {Object.entries(readingSortLabels).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                  <button type="button" aria-label="現在の並び順を再適用" title="現在の並び順を再適用"
+                    className="grid h-full w-11 shrink-0 place-items-center rounded-r-md border-l border-border-subtle hover:bg-accent-soft"
+                    onClick={() => shelf.applySort(shelf.sort)}>
+                    <FiRefreshCw aria-hidden />
+                  </button>
+                </div>
+                <button type="button" disabled={isDefault || saving} onClick={saveDefault}
+                  className="inline-flex h-11 w-28 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-accent/40 text-sm text-accent-strong hover:bg-accent-soft disabled:border-transparent disabled:bg-transparent disabled:text-status-success">
+                  {isDefault ? <FiCheck aria-hidden /> : <FiBookmark aria-hidden />}
+                  <span aria-live="polite">{saving ? "保存中…" : isDefault ? "既定の順" : "既定にする"}</span>
+                </button>
+              </div>
+            )}
           </div>
+          {saveError && <p role="alert" className="mt-2 text-sm text-accent">既定の並び順を保存できませんでした。もう一度お試しください。</p>}
           {completed && (
             <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="読了時期">
               <button type="button" className={chip} aria-pressed={!year && !month} onClick={() => changePeriod("")}>

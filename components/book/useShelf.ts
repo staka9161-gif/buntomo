@@ -1,19 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { loadShelf, removeCompleted, updateReading, type ShelfKind, type ShelfReading } from "./shelf";
+import type { ReadingSort } from "@/lib/reading-sort";
+import { loadShelf, removeCompleted, sortReadings, updateReading, type ShelfKind, type ShelfReading } from "./shelf";
 
 // All callers mount the shelf inside an account-keyed component.
 export function useShelf(kind: ShelfKind) {
   const [books, setBooks] = useState<ShelfReading[]>([]);
+  const [sort, setSort] = useState<ReadingSort>("recent");
+  const [defaultSort, setDefaultSort] = useState<ReadingSort>("recent");
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [request, setRequest] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadShelf(kind, controller.signal).then((items) => {
+    loadShelf(kind, controller.signal).then(({ books, defaultSort }) => {
       if (controller.signal.aborted) return;
-      setBooks(items);
+      setBooks(books);
+      setSort(defaultSort);
+      setDefaultSort(defaultSort);
       setState("ready");
     }).catch(() => {
       if (!controller.signal.aborted) setState("error");
@@ -30,14 +35,17 @@ export function useShelf(kind: ShelfKind) {
     setBooks(current => current.filter(item => item.id !== id));
   }
 
+  function applySort(next: ReadingSort) {
+    setSort(next);
+    setBooks(current => sortReadings(current, next));
+  }
+
   async function updatePage(id: string, currentPage: number, totalPages: number) {
     const result = await updateReading(id, { currentPage, totalPages });
-    setBooks(current => {
-      const item = current.find(book => book.id === id);
-      if (!item) return current;
-      const updated = { ...item, currentPage: result.currentPage, totalPages: result.totalPages };
-      return [updated, ...current.filter(book => book.id !== id)];
-    });
+    // Keep the current positions until the next explicit sort or shelf load.
+    setBooks(current => current.map(item => item.id !== id ? item : {
+      ...item, currentPage: result.currentPage, totalPages: result.totalPages, updatedAt: result.updatedAt,
+    }));
   }
 
   async function changeStatus(id: string, status: string) {
@@ -56,5 +64,6 @@ export function useShelf(kind: ShelfKind) {
     remove(id);
   }
 
-  return { books, state, reload, remove, updatePage, changeStatus, updateDate, deleteCompleted };
+  return { books, state, reload, remove, updatePage, changeStatus, updateDate, deleteCompleted,
+    sort, applySort, defaultSort, setDefaultSort };
 }

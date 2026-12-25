@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { parseVisibility } from "@/lib/visibility";
 import { normalizeHandle, isValidHandle } from "@/lib/handle";
 import { requireActiveUser } from "@/lib/active-user";
+import { isReadingSort } from "@/lib/reading-sort";
 
 const PROFILE_SELECT = {
   email: true,
@@ -19,6 +20,7 @@ const PROFILE_SELECT = {
   customLinks: true,
   visibility: true,
   defaultReviewVisibility: true,
+  defaultReadingSort: true,
 } as const;
 
 const ALLOWED_REVIEW_VISIBILITIES = new Set(["public", "friends", "private"]);
@@ -139,6 +141,13 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: "読了メモ・感想の初期公開範囲が正しくありません" }, { status: 400 });
       }
       updateData.defaultReviewVisibility = body.defaultReviewVisibility;
+    }
+
+    if (body.defaultReadingSort !== undefined) {
+      if (!isReadingSort(body.defaultReadingSort)) {
+        return NextResponse.json({ error: "読みかけの本の並び順が正しくありません" }, { status: 400 });
+      }
+      updateData.defaultReadingSort = body.defaultReadingSort;
     }
 
     if (body.customLinks !== undefined) {

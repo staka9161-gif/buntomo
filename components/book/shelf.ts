@@ -1,10 +1,12 @@
 import { apiUrl } from "@/lib/api";
+import { isReadingSort, type ReadingSort } from "@/lib/reading-sort";
 
 export interface ShelfReading {
   id: string;
   status: "READING" | "COMPLETED";
   currentPage: number;
   totalPages: number | null;
+  updatedAt: string;
   completedAt: string | null;
   workId: string | null;
   editionId: string | null;
@@ -22,14 +24,27 @@ export interface ShelfReading {
 }
 
 export type ShelfKind = "reading" | "completed";
-export type ShelfSort = "recent" | "progress" | "remaining" | "newest" | "oldest" | "title";
+export type ShelfSort = ReadingSort | "newest" | "oldest";
 
-export async function loadShelf(kind: ShelfKind, signal: AbortSignal): Promise<ShelfReading[]> {
+export async function loadShelf(kind: ShelfKind, signal: AbortSignal) {
   const response = await fetch(apiUrl(`/api/me/readings?status=${kind}`), { signal, cache: "no-store" });
   if (!response.ok) throw new Error("本棚を読み込めませんでした");
   const data = await response.json();
   if (!Array.isArray(data?.readings)) throw new Error("読書記録を取得できませんでした");
-  return data.readings.filter((r: ShelfReading) => r?.book?.id && r.status === kind.toUpperCase());
+  const books: ShelfReading[] = data.readings.filter((r: ShelfReading) => r?.book?.id && r.status === kind.toUpperCase());
+  const defaultSort: ReadingSort = isReadingSort(data.defaultReadingSort) ? data.defaultReadingSort : "recent";
+  return { books: kind === "reading" ? sortReadings(books, defaultSort) : books, defaultSort };
+}
+
+export async function saveReadingSort(defaultReadingSort: ReadingSort) {
+  const response = await fetch(apiUrl("/api/me/profile"), {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ defaultReadingSort }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.profile?.defaultReadingSort !== defaultReadingSort) {
+    throw new Error("並び順を保存できませんでした");
+  }
 }
 
 export async function updateReading(id: string, changes: {
@@ -43,7 +58,7 @@ export async function updateReading(id: string, changes: {
   if (!response.ok || data?.reading?.id !== id) {
     throw new Error(data?.error || "読書記録を更新できませんでした");
   }
-  return data.reading as Pick<ShelfReading, "currentPage" | "totalPages" | "completedAt" | "status">;
+  return data.reading as Pick<ShelfReading, "currentPage" | "totalPages" | "completedAt" | "status" | "updatedAt">;
 }
 
 export async function removeCompleted(id: string) {
@@ -84,7 +99,7 @@ export function recentMonths(books: Pick<ShelfReading, "completedAt">[], now: Da
 
 function compare(a: ShelfReading, b: ShelfReading, sort: ShelfSort) {
   switch (sort) {
-    case "recent": return 0; // GET already returns records in update order.
+    case "recent": return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
     case "title": return a.book.title.localeCompare(b.book.title, "ja", { numeric: true });
     case "newest":
     case "oldest": {
@@ -102,7 +117,11 @@ function compare(a: ShelfReading, b: ShelfReading, sort: ShelfSort) {
   }
 }
 
-export function selectShelf(books: ShelfReading[], query: string, period: string, sort: ShelfSort) {
+export function sortReadings(books: ShelfReading[], sort: ReadingSort) {
+  return [...books].sort((a, b) => compare(a, b, sort));
+}
+
+export function selectShelf(books: ShelfReading[], query: string, period: string, sort?: ShelfSort) {
   const words = query.normalize("NFKC").trim().toLowerCase().split(/\s+/).filter(Boolean);
   const selected = books.filter(({ book, completedAt }) => {
     if (period && !completionMonth(completedAt).startsWith(period)) return false;
@@ -110,5 +129,5 @@ export function selectShelf(books: ShelfReading[], query: string, period: string
     const text = `${book.title} ${book.author}`.normalize("NFKC").toLowerCase();
     return words.every(word => text.includes(word));
   });
-  return sort === "recent" ? selected : selected.sort((a, b) => compare(a, b, sort));
+  return sort ? selected.sort((a, b) => compare(a, b, sort)) : selected;
 }

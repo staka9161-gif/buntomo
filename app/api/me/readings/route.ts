@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
 
     const status = request.nextUrl.searchParams.get("status");
 
-    const readings = await prisma.readingStatus.findMany({
+    const readingsQuery = prisma.readingStatus.findMany({
       where: {
         userId: session.user.id,
         ...(status ? { status: status.toUpperCase() as "READING" | "COMPLETED" | "WANT_TO_READ" } : {}),
@@ -25,6 +25,12 @@ export async function GET(request: NextRequest) {
       },
       orderBy: { updatedAt: "desc" },
     });
+    const [readings, preferences] = await Promise.all([
+      readingsQuery,
+      status?.toUpperCase() === "READING"
+        ? prisma.user.findUnique({ where: { id: session.user.id }, select: { defaultReadingSort: true } })
+        : null,
+    ]);
     const validReadings = readings.filter((r) => r.book != null);
     const candidateWorkIds = Array.from(
       new Set(
@@ -106,7 +112,7 @@ export async function GET(request: NextRequest) {
       eventCount: (r.bookId ? eventCountMap.get(r.bookId) : 0) ?? 0,
     }));
 
-    return NextResponse.json({ readings: readingsWithCounts });
+    return NextResponse.json({ readings: readingsWithCounts, defaultReadingSort: preferences?.defaultReadingSort });
   } catch (e) {
     console.error("Readings GET error:", e);
     return NextResponse.json({ error: "サーバーエラーが発生しました" }, { status: 500 });

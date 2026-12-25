@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { completedDate, completionMonth, loadShelf, recentMonths, selectShelf, updateReading, type ShelfReading } from "./shelf";
+import { completedDate, completionMonth, loadShelf, recentMonths, saveReadingSort, selectShelf, sortReadings, updateReading, type ShelfReading } from "./shelf";
 
 function sample(id: string, page: number, total: number | null, date: string | null): ShelfReading {
   return {
-    id, status: "READING", currentPage: page, totalPages: total, completedAt: date,
+    id, status: "READING", currentPage: page, totalPages: total, completedAt: date, updatedAt: "2026-01-01T00:00:00Z",
     book: { id: "book-" + id, title: "第" + id + "巻", author: "青木", migratedWorkId: null, coverImageUrl: null },
     readingCount: 1, completedCount: 0, eventCount: 0, editionId: null, workId: null, edition: null,
   };
@@ -46,8 +46,42 @@ describe("personal shelf (no catalog requests)", () => {
     const fetch = vi.fn(async () => Response.json({ readings: [a, { ...b, book: null }, { ...c, status: "COMPLETED" }] }));
     vi.stubGlobal("fetch", fetch);
     const controller = new AbortController();
-    expect(await loadShelf("reading", controller.signal)).toEqual([a]);
+    expect(await loadShelf("reading", controller.signal)).toEqual({ books: [a], defaultSort: "recent" });
     expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/me/readings?status=reading", { cache: "no-store", signal: controller.signal });
+  });
+  it("applies each account's preference on load, falling back to recent for invalid values", async () => {
+    const fetch = vi.fn();
+    for (const defaultReadingSort of ["progress", "remaining", "title", "newest"]) {
+      fetch.mockResolvedValueOnce(Response.json({ readings: books, defaultReadingSort }));
+    }
+    vi.stubGlobal("fetch", fetch);
+    const load = () => loadShelf("reading", new AbortController().signal);
+    expect(await load()).toEqual({ books: [a, c, b], defaultSort: "progress" });
+    expect(await load()).toEqual({ books: [c, a, b], defaultSort: "remaining" });
+    expect(await load()).toEqual({ books: [c, b, a], defaultSort: "title" });
+    expect(await load()).toEqual({ books, defaultSort: "recent" });
+  });
+  it.each(["recent", "progress", "remaining"] as const)("preserves the %s order through edits and filtering until reapplied", sort => {
+    const ordered = sortReadings(books, sort);
+    const edited = ordered.map(r => r.id === b.id
+      ? { ...r, currentPage: 99, totalPages: 100, updatedAt: "2026-02-02T00:00:00Z" }
+      : r);
+    expect(selectShelf(edited, "青木", "").map(r => r.id)).toEqual(ordered.map(r => r.id));
+    expect(selectShelf(edited, "", "").map(r => r.id)).toEqual(ordered.map(r => r.id));
+    expect(sortReadings(edited, sort)[0].id).toBe(b.id);
+    expect(edited[0].id).not.toBe(b.id);
+  });
+  it("sends only the preference and checks the value confirmed by the server", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ profile: { defaultReadingSort: "title" } }))
+      .mockResolvedValueOnce(Response.json({ profile: { defaultReadingSort: "recent" } }))
+      .mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    vi.stubGlobal("fetch", fetch);
+    await saveReadingSort("title");
+    expect(fetch).toHaveBeenCalledWith("/api/me/profile", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ defaultReadingSort: "title" }),
+    }));
+    await expect(saveReadingSort("progress")).rejects.toThrow();
+    await expect(saveReadingSort("recent")).rejects.toThrow();
   });
   it("never treats a failed or malformed request as an empty bookshelf", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(Response.json({})));

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   requireActiveUser: vi.fn(),
   findBook: vi.fn(),
   deleteReadings: vi.fn(),
+  getPreferences: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
@@ -13,11 +14,25 @@ vi.mock("@/lib/active-user", () => ({ requireActiveUser: mocks.requireActiveUser
 vi.mock("@/lib/db", () => ({
   prisma: {
     book: { findUnique: mocks.findBook },
-    readingStatus: { deleteMany: mocks.deleteReadings },
+    user: { findUnique: mocks.getPreferences },
+    readingStatus: { deleteMany: mocks.deleteReadings, findMany: async () => [], groupBy: async () => [] },
   },
 }));
 
-import { DELETE } from "./route";
+import { DELETE, GET } from "./route";
+
+it("returns only the signed-in reader's default for reading, not the completed shelf", async () => {
+  mocks.auth.mockResolvedValue({ user: { id: "user-1" } });
+  mocks.getPreferences.mockResolvedValue({ defaultReadingSort: "remaining" });
+  const reading = await GET(new NextRequest("http://localhost/api/me/readings?status=reading&userId=user-2"));
+  expect(await reading.json()).toEqual({ readings: [], defaultReadingSort: "remaining" });
+  expect(mocks.getPreferences).toHaveBeenCalledWith({
+    where: { id: "user-1" }, select: { defaultReadingSort: true },
+  });
+  const completed = await GET(new NextRequest("http://localhost/api/me/readings?status=completed"));
+  expect(await completed.json()).toEqual({ readings: [] });
+  expect(mocks.getPreferences).toHaveBeenCalledTimes(1);
+});
 
 function deleteRequest(query: string) {
   return new NextRequest(`http://localhost/api/me/readings?${query}`, {
