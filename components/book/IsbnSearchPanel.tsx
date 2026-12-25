@@ -5,6 +5,8 @@ import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
+import IsbnCamera from "./IsbnCamera";
+import { FiCamera, FiImage } from "react-icons/fi";
 import { apiUrl } from "@/lib/api";
 import { normalizeLookupIsbn } from "@/lib/isbn";
 import type { IsbnLookupBook } from "@/lib/isbn-lookup";
@@ -31,12 +33,26 @@ export default function IsbnSearchPanel() {
   const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
+  const [camera, setCamera] = useState(false);
+  const [scanning, setScanning] = useState("");
+  const [choices, setChoices] = useState<string[]>([]);
+  const scanRef = useRef<AbortController | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const restoredIsbnRef = useRef<string | null>(null);
   const pendingScrollRef = useRef<string | null>(null);
   const addingRef = useRef(false);
+  const focusScan = useRef(false);
+  const resultRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (loading || !focusScan.current || !resultRef.current) return;
+    focusScan.current = false;
+    resultRef.current.focus({ preventScroll: true });
+    resultRef.current.scrollIntoView({ block: "nearest" });
+  }, [book, choices, error, loading, searchedIsbn]);
 
   const lookup = useCallback(async (isbn: string, restoreUrl?: string) => {
+    setChoices([]);
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
@@ -66,8 +82,13 @@ export default function IsbnSearchPanel() {
 
   useEffect(() => {
     if (restoredIsbnRef.current === urlIsbn) return;
+    scanRef.current?.abort();
+    scanRef.current = null;
     restoredIsbnRef.current = urlIsbn;
     startTransition(() => {
+      setCamera(false);
+      setScanning("");
+      setChoices([]);
       setInput(urlIsbn);
       if (urlIsbn.trim()) {
         void lookup(urlIsbn, returnUrl(new URLSearchParams(searchParams.toString()), urlIsbn));
@@ -82,6 +103,7 @@ export default function IsbnSearchPanel() {
   }, [lookup, searchParams, urlIsbn]);
 
   useEffect(() => () => {
+    scanRef.current?.abort();
     requestRef.current?.abort();
     restoredIsbnRef.current = null;
   }, []);
@@ -101,15 +123,62 @@ export default function IsbnSearchPanel() {
     }
   }, [book, loading]);
 
-  const handleSearch = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const isbn = input.trim();
+  const search = async (isbn: string) => {
     if (!isbn) return;
     if (normalizeLookupIsbn(isbn)) {
       restoredIsbnRef.current = isbn;
       window.history.replaceState(null, "", returnUrl(new URLSearchParams(window.location.search), isbn));
     }
     await lookup(isbn);
+  };
+
+  const searchScan = (isbn: string) => {
+    focusScan.current = true;
+    setInput(isbn);
+    void search(isbn);
+  };
+
+  const handleCodes = (codes: string[]) => {
+    focusScan.current = true;
+    setCamera(false);
+    setError("");
+    setBook(null);
+    setSearchedIsbn("");
+    if (codes.length === 1) searchScan(codes[0]);
+    else if (codes.length > 1) setChoices(codes);
+    else setError("ISBNを確認できませんでした。上段のバーコードかISBNの行を大きく撮り直してください。");
+  };
+
+  const readPhoto = async (file: File) => {
+    setCamera(false);
+    if (addingRef.current || loading || scanning || scanRef.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    scanRef.current = controller;
+    setBook(null);
+    setSearchedIsbn("");
+    setChoices([]);
+    setError("");
+    setScanning("バーコードを読み取り中…");
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      scanRef.current = null;
+      setScanning("");
+      setError("読み取りがタイムアウトしました。もう一度撮影するか、ISBNを入力してください。");
+    }, 45000);
+    signal.addEventListener("abort", () => window.clearTimeout(timeout), { once: true });
+    try {
+      const { scanIsbn } = await import("@/lib/isbn-photo");
+      const codes = await scanIsbn(file, signal, () => setScanning("印刷されたISBNを読み取り中…"));
+      if (signal.aborted) return;
+      handleCodes(codes);
+    } catch {
+      if (!signal.aborted) setError("画像を読み取れませんでした。別の写真を選ぶか、ISBNを入力してください。");
+    } finally {
+      window.clearTimeout(timeout);
+      if (!signal.aborted) setScanning("");
+      if (scanRef.current === controller) scanRef.current = null;
+    }
   };
 
   const currentReturnUrl = returnUrl(new URLSearchParams(searchParams.toString()), searchedIsbn);
@@ -152,18 +221,58 @@ export default function IsbnSearchPanel() {
 
   return (
     <section aria-label="ISBN検索" className="min-w-0 space-y-3">
-      <form onSubmit={handleSearch} aria-label="ISBN検索フォーム">
+      <form onSubmit={event => { event.preventDefault(); void search(input.trim()); }} aria-label="ISBN検索フォーム">
         <label htmlFor="book-isbn" className="mb-1.5 block text-sm font-medium text-[var(--color-ink-primary)]">ISBNで検索</label>
         <div className="flex gap-2">
-          <input id="book-isbn" type="text" value={input} onChange={event => setInput(event.target.value)}
+          <input id="book-isbn" type="text" value={input} disabled={!!scanning} onChange={event => setInput(event.target.value)}
             placeholder="例: 9784101006024" maxLength={128} autoCapitalize="characters"
             className="min-w-0 flex-1 rounded border border-[var(--color-border-subtle)] bg-[var(--color-bg-base)] px-3 py-3 text-base focus:border-[var(--color-accent)] focus:outline-none transition-colors" />
-          <button type="submit" disabled={loading || adding}
+          <button type="submit" disabled={loading || adding || !!scanning}
             className="shrink-0 whitespace-nowrap rounded border border-[var(--color-border-subtle)] px-3 py-2 text-sm text-[var(--color-ink-primary)] transition-colors hover:bg-[var(--color-accent-soft)] disabled:opacity-50">
             {loading ? "検索中..." : "ISBN検索"}
           </button>
         </div>
       </form>
+      {camera && <IsbnCamera onRead={handleCodes} onClose={() => setCamera(false)} onPhoto={readPhoto} />}
+      {scanning ? (
+        <div className="flex min-h-11 items-center justify-between gap-2 text-sm">
+          <span role="status">{scanning}</span>
+          <button type="button" className="shrink-0 py-2 text-accent underline" onClick={() => {
+            scanRef.current?.abort();
+            scanRef.current = null;
+            setScanning("");
+          }}>キャンセル</button>
+        </div>
+      ) : (
+        <fieldset disabled={loading || adding} className="flex min-w-0 flex-wrap gap-2 disabled:opacity-50">
+          <button type="button" onClick={() => setCamera(true)}
+            className="flex min-h-11 grow items-center justify-center gap-1.5 whitespace-nowrap rounded border border-accent/40 bg-accent-soft px-2 text-sm font-medium text-accent-strong">
+            <FiCamera aria-hidden size={17} />バーコードをスキャン
+          </button>
+          <label className="relative flex min-h-11 grow items-center justify-center gap-1.5 whitespace-nowrap rounded border border-border-subtle bg-bg-elevated px-2 text-sm focus-within:ring-2 focus-within:ring-accent">
+            <FiImage aria-hidden size={16} />写真を選ぶ
+            <input type="file" accept="image/*" onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void readPhoto(file);
+            }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+          </label>
+        </fieldset>
+      )}
+      <p className="text-xs text-ink-muted">映像・写真は端末内で処理し、ISBNだけを検索に使います。</p>
+      <section aria-label="ISBN検索結果" className="min-w-0 space-y-3 outline-none empty:hidden" ref={resultRef} tabIndex={-1}>
+      {choices.length > 1 && (
+        <div className="space-y-1">
+          <p role="status" className="text-sm">検索するISBNを選んでください。</p>
+          <div className="flex flex-wrap gap-2">
+            {choices.map(isbn => (
+              <button type="button" key={isbn} onClick={() => searchScan(isbn)}
+                className="btn-secondary-sm min-h-11 tabular-nums">{isbn}</button>
+            ))}
+          </div>
+        </div>
+      )}
       {loading && <p role="status" className="text-sm text-[var(--color-ink-muted)]">ISBNを検索中...</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {!loading && !error && searchedIsbn && !book && <p className="text-sm text-[var(--color-ink-muted)]">ISBN「{searchedIsbn}」に一致する書籍が見つかりませんでした</p>}
@@ -200,6 +309,7 @@ export default function IsbnSearchPanel() {
           </article>
         </div>
       )}
+      </section>
     </section>
   );
 }
