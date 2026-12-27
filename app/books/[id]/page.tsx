@@ -7,8 +7,8 @@ import Link from "next/link";
 import { FiBookOpen, FiCalendar, FiCheckCircle, FiSettings } from "react-icons/fi";
 import { apiUrl } from "@/lib/api";
 import BookCover from "@/components/book/BookCover";
-import ReadingControls, { PageProgress } from "@/components/book/ReadingControls";
-import ReadingRoundButton from "@/components/book/ReadingRoundButton";
+import ReadingControls, { PageMeter, PageNumbers } from "@/components/book/ReadingControls";
+import { CoverRoundButton } from "@/components/book/ReadingRoundButton";
 import { updateReading } from "@/components/book/shelf";
 import CurrentlyReadingList from "@/components/book/CurrentlyReadingList";
 import ReadingEvents from "@/components/book/ReadingEvents";
@@ -181,6 +181,7 @@ function BookDetail({ bookId, signedIn }: { bookId: string; signedIn: boolean })
 
   const personalTotalPages = myReading?.totalPages ?? 0;
   const isCompleted = readingState === "ready" && myReading?.status === "COMPLETED";
+  const showRound = signedIn && readingState === "ready" && myReading && (myReading.status === "READING" || isCompleted);
   const impressionWorkId = isCompleted
     ? myReading.workId ??
       myReading.edition?.workId ??
@@ -205,16 +206,16 @@ function BookDetail({ bookId, signedIn }: { bookId: string; signedIn: boolean })
         </div>
       )}
       <div className="rounded-lg border border-border-subtle bg-white p-4 shadow-card sm:p-6">
-        <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-4 sm:grid-cols-[128px_minmax(0,1fr)] sm:gap-6">
-          <BookCover title={book.title} url={book.coverImageUrl} className="h-36 w-24 sm:h-48 sm:w-32" />
-          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-              <h1 className="min-w-0 font-serif text-xl font-medium tracking-[0.06em] text-[var(--color-ink-primary)] md:text-2xl">{book.title}</h1>
-              {signedIn && readingState === "ready" && myReading && (myReading.status === "READING" || isCompleted) && (
-                <ReadingRoundButton readingId={myReading.id} title={book.title} round={myReading.readingRound} disabled={busy}
-                  onSaved={(id, readingRound) => setMyReading(r => r?.id === id ? { ...r, readingRound } : r)} />
-              )}
-            </div>
+        <div className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-4 sm:grid-cols-[128px_minmax(0,1fr)] sm:gap-x-6">
+          <div className="contents sm:relative sm:row-span-2 sm:block">
+            <BookCover title={book.title} url={book.coverImageUrl} hasBadge={!!showRound} className="h-36 w-24 sm:h-48 sm:w-32" />
+            {showRound && (
+              <CoverRoundButton readingId={myReading.id} title={book.title} round={myReading.readingRound} disabled={busy}
+                onSaved={(id, readingRound) => setMyReading(r => r?.id === id ? { ...r, readingRound } : r)} />
+            )}
+          </div>
+          <div className="col-start-2 row-start-1 min-w-0 [overflow-wrap:anywhere]">
+            <h1 className="font-serif text-xl font-medium text-[var(--color-ink-primary)] md:text-2xl">{book.title}</h1>
             <p className="mt-1 text-sm text-[var(--color-ink-muted)]">{book.author}</p>
             {book.totalPages > 0 && (
               <p className="mt-1 text-xs font-mono text-[var(--color-ink-faint)]">書籍情報: {book.totalPages}ページ</p>
@@ -255,25 +256,25 @@ function BookDetail({ bookId, signedIn }: { bookId: string; signedIn: boolean })
               ) : myReading.status === "READING" ? (
                 <>
                   <span className="badge-reading">読書中</span>
-                  <PageProgress current={myReading.currentPage} total={personalTotalPages} />
+                  <PageMeter current={myReading.currentPage} total={personalTotalPages} />
                 </>
               ) : (
-                <div className="space-y-2">
-                  <span className="badge-completed">
-                    読了
-                  </span>
-                  <p className="text-xs text-[var(--color-ink-faint)]">
-                    {personalTotalPages > 0 ? `総ページ数: ${personalTotalPages}` : "総ページ数未設定"}
-                  </p>
-                  {myReading.completedAt && (
-                    <p className="text-xs font-mono text-[var(--color-ink-faint)]">
-                      読了日: {new Date(myReading.completedAt).toLocaleDateString("ja-JP")}
-                    </p>
-                  )}
-                </div>
+                <span className="badge-completed">読了</span>
               )}
             </div>
           </div>
+          {readingState === "ready" && myReading && (
+            myReading.status === "READING" ? (
+              <PageNumbers current={myReading.currentPage} total={personalTotalPages} />
+            ) : (
+              <div className="col-start-2 row-start-2 mt-3 space-y-2 text-xs text-[var(--color-ink-faint)] sm:mt-2">
+                <p>{personalTotalPages > 0 ? `総ページ数: ${personalTotalPages}` : "総ページ数未設定"}</p>
+                {myReading.completedAt && (
+                  <p className="font-mono">読了日: {new Date(myReading.completedAt).toLocaleDateString("ja-JP")}</p>
+                )}
+              </div>
+            )
+          )}
         </div>
 
         {error && <p role="alert" className="mt-2 text-sm text-accent">{error}</p>}

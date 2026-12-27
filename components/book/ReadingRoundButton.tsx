@@ -15,6 +15,15 @@ type Props = {
   onSaved: RoundSaved;
 };
 
+// On mobile the cover and its badge occupy separate rows of the book grid.
+export function CoverRoundButton(props: Props) {
+  return (
+    <div className="col-start-1 row-start-2 mt-0.5 -mb-2.5 flex justify-center sm:absolute sm:inset-x-0 sm:-bottom-4 sm:my-0">
+      <ReadingRoundButton {...props} />
+    </div>
+  );
+}
+
 export default function ReadingRoundButton({ readingId, title, round = 1, disabled, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -49,13 +58,13 @@ export default function ReadingRoundButton({ readingId, title, round = 1, disabl
   return (
     <>
       <button type="button" disabled={disabled || busy} aria-haspopup="dialog"
-        aria-label={`${title}の読書回数を変更（${label}）`} title="読書回数を変更"
+        aria-label={`${title}の読書回数を変更（${label}）`} title={`${label}の設定を変更`}
         onClick={() => { change(String(round)); dialog.current?.showModal(); }}
-        className="-my-1 inline-flex min-h-9 shrink-0 items-center rounded disabled:opacity-50">
-        <span className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded border px-1.5 text-[11px] font-medium tabular-nums ${round > 1
+        className="inline-flex min-h-9 shrink-0 items-center rounded disabled:opacity-60">
+        <span className={`inline-flex h-6 min-w-16 items-center justify-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-[11px] font-medium tabular-nums shadow-sm ${round > 1
           ? "border-status-success/30 bg-[#e8f3ed] text-status-success"
-          : "border-border-subtle text-ink-muted hover:text-accent"}`}>
-          {label}<FiEdit2 aria-hidden />
+          : "border-border-subtle bg-white text-ink-muted hover:text-accent"}`}>
+          {`${round}周目`}<FiEdit2 aria-hidden />
         </span>
       </button>
       <dialog ref={dialog} aria-labelledby={headingId} onCancel={e => { if (busy) e.preventDefault(); }}

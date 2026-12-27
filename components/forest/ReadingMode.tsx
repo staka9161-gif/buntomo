@@ -318,7 +318,7 @@ function ReadingModeContent({ bookId, initialEditing }: { bookId: string; initia
   const blocked = busy || !!pending;
   return (
     <div className={`${styles.surface} mx-auto max-w-3xl px-4 py-6`}>
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-100 pb-4">
+      <header className="grid grid-cols-[1fr_auto_1fr] items-center justify-items-start gap-2 border-b border-emerald-100 pb-4">
         <Link
           href={`/books/${bookId}`}
           aria-disabled={blocked}
@@ -327,29 +327,25 @@ function ReadingModeContent({ bookId, initialEditing }: { bookId: string; initia
           }}
           className="inline-flex min-h-11 items-center gap-2 text-sm"
         >
-          <FiArrowLeft aria-hidden />
+          <FiArrowLeft aria-hidden className="max-[350px]:hidden" />
           本を閉じる
         </Link>
+        <ReadingRoundButton readingId={tree.readingStatusId} title={tree.title} round={tree.readingRound ?? 1} disabled={blocked}
+          onSaved={(id, readingRound) => setTree(t => t?.readingStatusId === id ? { ...t, readingRound } : t)} />
         <Link
           href={`/mypage/forest/${classification?.literatureScope || "world"}`}
-          className="inline-flex min-h-11 items-center gap-2 text-sm"
+          className="inline-flex min-h-11 items-center justify-self-end gap-2 text-sm"
           onClick={(e) => {
             if (blocked) e.preventDefault();
           }}
           aria-disabled={blocked}
         >
-          <FiMap aria-hidden />
+          <FiMap aria-hidden className="max-[350px]:hidden" />
           読書マップ
         </Link>
       </header>
       <div className="py-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="min-w-0 break-words font-serif text-xl font-semibold">
-            {tree.title}
-          </h1>
-          <ReadingRoundButton readingId={tree.readingStatusId} title={tree.title} round={tree.readingRound ?? 1} disabled={blocked}
-            onSaved={(id, readingRound) => setTree(t => t?.readingStatusId === id ? { ...t, readingRound } : t)} />
-        </div>
+        <h1 className="break-words font-serif text-xl font-semibold">{tree.title}</h1>
         <p className="mt-1 text-sm text-gray-600">{tree.author}</p>
         <p className="mt-2 text-xs text-gray-600">
           {tree.totalPages

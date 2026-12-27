@@ -7,14 +7,22 @@ import { isValidCurrentPage, isValidTotalPages } from "@/lib/reading-pages";
 import ReadingStatusRemoveButton from "./ReadingStatusRemoveButton";
 import ProgressBar from "./ProgressBar";
 
-export function PageProgress({ current, total }: { current: number; total: number }) {
+type ProgressProps = { current: number; total: number };
+
+export function PageMeter({ current, total }: ProgressProps) {
+  if (total <= 0) return null;
   return (
-    <div className="mt-3 text-xs tabular-nums text-ink-muted">
-      {total > 0 && <ProgressBar percent={Math.min(100, Math.floor((current / total) * 100))} />}
-      <div className="mt-1 flex flex-wrap justify-between gap-x-3">
-        <span>{current} / {total > 0 ? `${total} ページ` : "総ページ数未設定"}</span>
-        {total > 0 && <span>残り{Math.max(0, total - current)}ページ</span>}
-      </div>
+    <div className="mt-1 text-xs tabular-nums sm:mt-3">
+      <ProgressBar percent={Math.min(100, Math.floor((current / total) * 100))} />
+    </div>
+  );
+}
+
+export function PageNumbers({ current, total }: ProgressProps) {
+  return (
+    <div className={`col-start-2 row-start-2 mt-3 flex flex-wrap justify-between gap-x-3 text-xs tabular-nums text-ink-muted ${total > 0 ? "sm:mt-1" : ""}`}>
+      <span>{current} / {total > 0 ? `${total} ページ` : "総ページ数未設定"}</span>
+      {total > 0 && <span>残り{Math.max(0, total - current)}ページ</span>}
     </div>
   );
 }

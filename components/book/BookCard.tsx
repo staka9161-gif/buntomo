@@ -5,8 +5,8 @@ import Link from "next/link";
 import { FiBookOpen, FiCalendar, FiCheckCircle, FiEdit2, FiSettings } from "react-icons/fi";
 import BookCover from "./BookCover";
 import { completedDate } from "./shelf";
-import ReadingControls, { PageProgress } from "./ReadingControls";
-import ReadingRoundButton, { type RoundSaved } from "./ReadingRoundButton";
+import ReadingControls, { PageMeter, PageNumbers } from "./ReadingControls";
+import { CoverRoundButton, type RoundSaved } from "./ReadingRoundButton";
 
 interface BookCardProps {
   id: string;
@@ -63,6 +63,7 @@ export default function BookCard({
   const [error, setError] = useState("");
   const reading = status === "READING";
   const completed = status === "COMPLETED";
+  const showRound = readingId && onRoundSaved && (reading || completed);
   const mine = readingId && (onStatusChange || onCompletedAtChange || onDelete);
   const actionClass = "inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap text-[13px] hover:underline";
 
@@ -81,32 +82,35 @@ export default function BookCard({
 
   return (
     <article className="min-w-0 rounded-lg border border-border-subtle bg-white p-4 shadow-card sm:p-5">
-      <div className="flex items-start gap-4">
-        <Link href={`/books/${id}`} aria-label={`${title}の本ページ`} className="shrink-0">
-          <BookCover title={title} url={coverImageUrl} className="h-[108px] w-[74px] sm:h-32 sm:w-[88px]" />
-        </Link>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <Link href={`/books/${id}`} className="min-w-0 font-serif text-[17px] font-semibold [overflow-wrap:anywhere] hover:text-accent sm:text-lg">
+      <div className="grid grid-cols-[74px_minmax(0,1fr)] items-start gap-x-4 sm:flex">
+        <div className="contents sm:relative sm:block sm:shrink-0">
+          <Link href={`/books/${id}`} aria-label={`${title}の本ページ`} className="block">
+            <BookCover title={title} url={coverImageUrl} hasBadge={!!showRound} className="h-[108px] w-[74px] sm:h-32 sm:w-[88px]" />
+          </Link>
+          {showRound && (
+            <CoverRoundButton readingId={readingId} title={title} round={readingRound} disabled={busy} onSaved={onRoundSaved} />
+          )}
+        </div>
+        <div className="contents sm:block sm:min-w-0 sm:flex-1">
+          <div className="col-start-2 row-start-1 min-w-0">
+            <Link href={`/books/${id}`} className="block w-fit max-w-full font-serif text-[17px] font-semibold [overflow-wrap:anywhere] hover:text-accent sm:text-lg">
               {title}
             </Link>
-            {readingId && onRoundSaved && (reading || completed) && (
-              <ReadingRoundButton readingId={readingId} title={title} round={readingRound} disabled={busy} onSaved={onRoundSaved} />
-            )}
+            <p className="text-[13px] text-ink-muted [overflow-wrap:anywhere]">{author}</p>
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
+              <span className="inline-flex items-center gap-1"><FiBookOpen aria-hidden />{readingCount}人が読書中</span>
+              <span className="inline-flex items-center gap-1"><FiCheckCircle aria-hidden />{completedCount}人が読了</span>
+              <Link href={`/books/${id}#events`} className="inline-flex items-center gap-1 hover:text-accent hover:underline">
+                <FiCalendar aria-hidden />{eventCount}件の読書会
+              </Link>
+            </div>
+            {reading && <PageMeter current={currentPage ?? 0} total={totalPages} />}
           </div>
-          <p className="text-[13px] text-ink-muted [overflow-wrap:anywhere]">{author}</p>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
-            <span className="inline-flex items-center gap-1"><FiBookOpen aria-hidden />{readingCount}人が読書中</span>
-            <span className="inline-flex items-center gap-1"><FiCheckCircle aria-hidden />{completedCount}人が読了</span>
-            <Link href={`/books/${id}#events`} className="inline-flex items-center gap-1 hover:text-accent hover:underline">
-              <FiCalendar aria-hidden />{eventCount}件の読書会
-            </Link>
-          </div>
-          {reading && <PageProgress current={currentPage ?? 0} total={totalPages} />}
+          {reading && <PageNumbers current={currentPage ?? 0} total={totalPages} />}
           {completed && (completedAt || showCompletedDate || mine) && (
-            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
+            <div className="col-start-2 row-start-2 mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted sm:mt-3">
               <span className="rounded bg-[#e8f3ed] px-2 py-1 font-medium text-status-success">読了</span>
-              <span>{completedDate(completedAt) || "読了日未設定"}</span>
+              <span className="max-sm:order-last">{completedDate(completedAt) || "読了日未設定"}</span>
               <span>{totalPages > 0 ? `総ページ数: ${totalPages}` : "総ページ数未設定"}</span>
             </div>
           )}
