@@ -12,6 +12,7 @@ import {
   FiRefreshCw,
 } from "react-icons/fi";
 import { apiUrl } from "@/lib/api";
+import ReadingRoundButton from "@/components/book/ReadingRoundButton";
 import {
   effectiveReadPages,
   eraLabel,
@@ -342,9 +343,13 @@ function ReadingModeContent({ bookId, initialEditing }: { bookId: string; initia
         </Link>
       </header>
       <div className="py-5">
-        <h1 className="break-words font-serif text-xl font-semibold">
-          {tree.title}
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="min-w-0 break-words font-serif text-xl font-semibold">
+            {tree.title}
+          </h1>
+          <ReadingRoundButton readingId={tree.readingStatusId} title={tree.title} round={tree.readingRound ?? 1} disabled={blocked}
+            onSaved={(id, readingRound) => setTree(t => t?.readingStatusId === id ? { ...t, readingRound } : t)} />
+        </div>
         <p className="mt-1 text-sm text-gray-600">{tree.author}</p>
         <p className="mt-2 text-xs text-gray-600">
           {tree.totalPages

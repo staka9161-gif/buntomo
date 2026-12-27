@@ -1,0 +1,1 @@
+ALTER TABLE "ReadingStatus" ADD COLUMN "readingRound" INTEGER NOT NULL DEFAULT 1;

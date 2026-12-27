@@ -6,6 +6,7 @@ import { FiBookOpen, FiCalendar, FiCheckCircle, FiEdit2, FiSettings } from "reac
 import BookCover from "./BookCover";
 import { completedDate } from "./shelf";
 import ReadingControls, { PageProgress } from "./ReadingControls";
+import ReadingRoundButton, { type RoundSaved } from "./ReadingRoundButton";
 
 interface BookCardProps {
   id: string;
@@ -17,6 +18,8 @@ interface BookCardProps {
   status?: string;
   completedAt?: string | null;
   readingId?: string;
+  readingRound?: number;
+  onRoundSaved?: RoundSaved;
   readingCount?: number;
   completedCount?: number;
   eventCount?: number;
@@ -40,6 +43,8 @@ export default function BookCard({
   status,
   completedAt,
   readingId,
+  readingRound = 1,
+  onRoundSaved,
   readingCount = 0,
   completedCount = 0,
   eventCount = 0,
@@ -81,9 +86,14 @@ export default function BookCard({
           <BookCover title={title} url={coverImageUrl} className="h-[108px] w-[74px] sm:h-32 sm:w-[88px]" />
         </Link>
         <div className="min-w-0 flex-1">
-          <Link href={`/books/${id}`} className="font-serif text-[17px] font-semibold [overflow-wrap:anywhere] hover:text-accent sm:text-lg">
-            {title}
-          </Link>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <Link href={`/books/${id}`} className="min-w-0 font-serif text-[17px] font-semibold [overflow-wrap:anywhere] hover:text-accent sm:text-lg">
+              {title}
+            </Link>
+            {readingId && onRoundSaved && (reading || completed) && (
+              <ReadingRoundButton readingId={readingId} title={title} round={readingRound} disabled={busy} onSaved={onRoundSaved} />
+            )}
+          </div>
           <p className="text-[13px] text-ink-muted [overflow-wrap:anywhere]">{author}</p>
           <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
             <span className="inline-flex items-center gap-1"><FiBookOpen aria-hidden />{readingCount}人が読書中</span>

@@ -92,6 +92,7 @@ export type ClassificationSuggestion = {
 export type ForestEntry = Progress & {
   bookId: string;
   readingStatusId: string;
+  readingRound?: number;
   title: string;
   author: string;
   coverImageUrl: string | null;

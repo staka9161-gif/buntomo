@@ -448,6 +448,7 @@ model ReadingStatus {
   status      ReadingStatusType
   currentPage Int               @default(0)
   totalPages  Int?
+  readingRound Int              @default(1)
   rating      Int?              // 1-5
   startedAt   DateTime?
   completedAt DateTime?

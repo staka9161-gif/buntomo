@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { requireActiveUser } from "@/lib/active-user";
 import { isValidCurrentPage, isValidTotalPages } from "@/lib/reading-pages";
+import { isValidReadingRound, MAX_READING_ROUND } from "@/lib/reading-round";
 
 export async function PATCH(
   request: NextRequest,
@@ -29,6 +30,16 @@ export async function PATCH(
     }
 
     const updateData: Record<string, unknown> = {};
+
+    if (body.readingRound !== undefined) {
+      if (!isValidReadingRound(body.readingRound)) {
+        return NextResponse.json({ error: `読書回数は1〜${MAX_READING_ROUND}の整数で指定してください` }, { status: 400 });
+      }
+      if (reading.status !== "READING" && reading.status !== "COMPLETED") {
+        return NextResponse.json({ error: "読みかけ・読了済みの本だけ回数を設定できます" }, { status: 400 });
+      }
+      updateData.readingRound = body.readingRound;
+    }
 
     if (body.totalPages !== undefined) {
       if (!isValidTotalPages(body.totalPages)) {
@@ -93,6 +104,7 @@ export async function PATCH(
       where: {
         id,
         userId: myId,
+        ...(body.readingRound !== undefined ? { readingRound: reading.readingRound, status: reading.status } : {}),
         // Page validation must still hold when this write obtains the row lock.
         ...(body.currentPage !== undefined || body.totalPages !== undefined
           ? { currentPage: reading.currentPage, totalPages: reading.totalPages, status: reading.status }

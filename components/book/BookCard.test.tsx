@@ -8,6 +8,13 @@ const props = {
 };
 
 describe("BookCard personal pages", () => {
+  it.each(["READING", "COMPLETED"])("shows the editable round only on my %s card", status => {
+    const personal = { ...props, status, onRoundSaved: vi.fn() };
+    expect(renderToStaticMarkup(<BookCard {...personal} />)).toContain("読書回数を変更（1周目）");
+    expect(renderToStaticMarkup(<BookCard {...personal} readingRound={3} />)).toContain("再読・3周目");
+    expect(renderToStaticMarkup(<BookCard {...props} status={status} readingRound={3} />)).not.toContain("周目");
+  });
+
   it("shows personal progress and both editable page inputs", () => {
     const html = renderToStaticMarkup(<BookCard {...props} onUpdatePage={vi.fn()} />);
     expect(html).toContain("100 / 250");

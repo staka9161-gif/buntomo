@@ -28,6 +28,7 @@ const readingSelect = {
   bookId: true,
   status: true,
   currentPage: true,
+  readingRound: true,
   totalPages: true,
   book: { select: bookSelect },
 } as const;
@@ -50,6 +51,7 @@ function entry(
     author: reading.book.author,
     coverImageUrl: reading.book.coverImageUrl,
     currentPage: reading.currentPage,
+    readingRound: reading.readingRound,
     totalPages: reading.totalPages,
     status: reading.status,
     classification,

@@ -162,6 +162,7 @@ function Dashboard({ userId, name, image }: { userId: string; name?: string | nu
               <div className="space-y-4">
                 {reading.books.slice(0, 3).map(r => (
                   <BookCard key={r.id} {...r.book} currentPage={r.currentPage} totalPages={r.totalPages ?? 0}
+                    readingRound={r.readingRound} onRoundSaved={reading.roundSaved}
                     status={r.status} readingId={r.id} readingCount={r.readingCount} completedCount={r.completedCount}
                     eventCount={r.eventCount} onUpdatePage={reading.updatePage} onRemoveReading={reading.remove} {...cardProps} />
                 ))}
@@ -237,6 +238,7 @@ function Dashboard({ userId, name, image }: { userId: string; name?: string | nu
             <div className="space-y-4">
               {recent.map(r => (
                 <BookCard key={r.id} {...r.book} status={r.status} totalPages={r.totalPages ?? 0}
+                  readingRound={r.readingRound} onRoundSaved={completed.roundSaved}
                   completedAt={r.completedAt} readingId={r.id} readingCount={r.readingCount} completedCount={r.completedCount}
                   eventCount={r.eventCount} onDelete={completed.deleteCompleted} {...cardProps} />
               ))}

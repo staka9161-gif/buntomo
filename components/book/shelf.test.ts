@@ -3,7 +3,7 @@ import { completedDate, completionMonth, loadShelf, recentMonths, saveReadingSor
 
 function sample(id: string, page: number, total: number | null, date: string | null): ShelfReading {
   return {
-    id, status: "READING", currentPage: page, totalPages: total, completedAt: date, updatedAt: "2026-01-01T00:00:00Z",
+    id, status: "READING", readingRound: 1, currentPage: page, totalPages: total, completedAt: date, updatedAt: "2026-01-01T00:00:00Z",
     book: { id: "book-" + id, title: "第" + id + "巻", author: "青木", migratedWorkId: null, coverImageUrl: null },
     readingCount: 1, completedCount: 0, eventCount: 0, editionId: null, workId: null, edition: null,
   };
@@ -86,6 +86,16 @@ describe("personal shelf (no catalog requests)", () => {
   it("never treats a failed or malformed request as an empty bookshelf", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(Response.json({})));
     for (let i = 0; i < 2; i++) await expect(loadShelf("completed", new AbortController().signal)).rejects.toThrow();
+  });
+  it("saves only the requested round, rejecting an unconfirmed change", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ reading: { ...a, readingRound: 3 } }))
+      .mockResolvedValueOnce(Response.json({ reading: a }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(updateReading(a.id, { readingRound: 3 })).resolves.toMatchObject({ readingRound: 3 });
+    expect(fetch).toHaveBeenCalledWith("/api/me/readings/10", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ readingRound: 3 }),
+    }));
+    await expect(updateReading(a.id, { readingRound: 2 })).rejects.toThrow("保存を確認");
   });
   it("only accepts a successful update for the requested reading status ID", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(Response.json({ reading: a }))

@@ -40,6 +40,10 @@ export function useShelf(kind: ShelfKind) {
     setBooks(current => sortReadings(current, next));
   }
 
+  function roundSaved(id: string, readingRound: number, updatedAt: string) {
+    setBooks(current => current.map(item => item.id === id ? { ...item, readingRound, updatedAt } : item));
+  }
+
   async function updatePage(id: string, currentPage: number, totalPages: number) {
     const result = await updateReading(id, { currentPage, totalPages });
     // Keep the current positions until the next explicit sort or shelf load.
@@ -65,5 +69,5 @@ export function useShelf(kind: ShelfKind) {
   }
 
   return { books, state, reload, remove, updatePage, changeStatus, updateDate, deleteCompleted,
-    sort, applySort, defaultSort, setDefaultSort };
+    sort, applySort, defaultSort, setDefaultSort, roundSaved };
 }

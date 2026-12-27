@@ -8,6 +8,7 @@ import { FiBookOpen, FiCalendar, FiCheckCircle, FiSettings } from "react-icons/f
 import { apiUrl } from "@/lib/api";
 import BookCover from "@/components/book/BookCover";
 import ReadingControls, { PageProgress } from "@/components/book/ReadingControls";
+import ReadingRoundButton from "@/components/book/ReadingRoundButton";
 import { updateReading } from "@/components/book/shelf";
 import CurrentlyReadingList from "@/components/book/CurrentlyReadingList";
 import ReadingEvents from "@/components/book/ReadingEvents";
@@ -33,6 +34,7 @@ interface MyReading {
   editionId: string | null;
   status: string;
   currentPage: number;
+  readingRound: number;
   totalPages: number | null;
   completedAt: string | null;
   edition: {
@@ -206,7 +208,13 @@ function BookDetail({ bookId, signedIn }: { bookId: string; signedIn: boolean })
         <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-4 sm:grid-cols-[128px_minmax(0,1fr)] sm:gap-6">
           <BookCover title={book.title} url={book.coverImageUrl} className="h-36 w-24 sm:h-48 sm:w-32" />
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <h1 className="font-serif text-xl font-medium tracking-[0.06em] text-[var(--color-ink-primary)] md:text-2xl">{book.title}</h1>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <h1 className="min-w-0 font-serif text-xl font-medium tracking-[0.06em] text-[var(--color-ink-primary)] md:text-2xl">{book.title}</h1>
+              {signedIn && readingState === "ready" && myReading && (myReading.status === "READING" || isCompleted) && (
+                <ReadingRoundButton readingId={myReading.id} title={book.title} round={myReading.readingRound} disabled={busy}
+                  onSaved={(id, readingRound) => setMyReading(r => r?.id === id ? { ...r, readingRound } : r)} />
+              )}
+            </div>
             <p className="mt-1 text-sm text-[var(--color-ink-muted)]">{book.author}</p>
             {book.totalPages > 0 && (
               <p className="mt-1 text-xs font-mono text-[var(--color-ink-faint)]">書籍情報: {book.totalPages}ページ</p>

@@ -34,6 +34,7 @@ interface Reading {
   bookId: string | null;
   status: string;
   currentPage: number;
+  readingRound: number;
   totalPages: number | null;
   completedAt?: Date | null;
   startedAt?: Date | null;
@@ -79,8 +80,8 @@ describe("personal reading page counts (mock database only)", () => {
         r.userId === where.userId_bookId.userId && r.bookId === where.userId_bookId.bookId);
       return found ? { ...found } : null;
     });
-    mocks.createReading.mockImplementation(async ({ data }: { data: Omit<Reading, "id" | "currentPage"> }) => {
-      const reading = { id: `reading-${readings.size + 1}`, currentPage: 0, ...data };
+    mocks.createReading.mockImplementation(async ({ data }: { data: Omit<Reading, "id" | "currentPage" | "readingRound"> }) => {
+      const reading = { id: `reading-${readings.size + 1}`, currentPage: 0, readingRound: 1, ...data };
       readings.set(reading.id, reading);
       return { ...reading };
     });
@@ -90,6 +91,7 @@ describe("personal reading page counts (mock database only)", () => {
       const reading = readings.get(where.id);
       if (!reading || reading.userId !== where.userId) throw new Error("Missing owner constraint");
       if (("currentPage" in where && reading.currentPage !== where.currentPage) ||
+          ("readingRound" in where && reading.readingRound !== where.readingRound) ||
           ("totalPages" in where && reading.totalPages !== where.totalPages) ||
           ("status" in where && reading.status !== where.status))
         throw Object.assign(new Error("Concurrent update"), { code: "P2025" });
@@ -115,6 +117,49 @@ describe("personal reading page counts (mock database only)", () => {
       mocks.updateEdition, mocks.deleteEdition, mocks.updateReview, mocks.deleteReview]) {
       expect(mutation).not.toHaveBeenCalled();
     }
+  });
+
+  it("keeps the round per user and preserves progress, completion date and the round on status changes", async () => {
+    const a = await create("A");
+    const b = await create("B");
+    expect((await patch(a.id, { readingRound: 2 })).status).toBe(404);
+    login("A");
+    await patch(a.id, { currentPage: 42 });
+    expect((await patch(a.id, { readingRound: 2 })).status).toBe(200);
+    expect(mocks.updateReading).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: a.id, userId: "A", status: "READING", readingRound: 1 },
+      data: { readingRound: 2 },
+    }));
+    await patch(a.id, { currentPage: 60 });
+    await patch(a.id, { status: "COMPLETED" });
+    const completed = { ...readings.get(a.id)! };
+    expect(completed).toMatchObject({ currentPage: 60, totalPages: 320, readingRound: 2, completedAt: expect.any(Date) });
+    expect((await patch(a.id, { readingRound: 3 })).status).toBe(200);
+    expect(readings.get(a.id)).toEqual({ ...completed, readingRound: 3 });
+    await patch(a.id, { status: "READING" });
+    const result = await GET(new NextRequest("http://localhost/api/me/readings"));
+    expect((await result.json()).readings).toMatchObject([{ id: a.id, readingRound: 3, currentPage: 60 }]);
+    expect(readings.get(b.id)?.readingRound).toBe(1);
+    expect((await patch(a.id, { readingRound: 999 })).status).toBe(200);
+    expect((await patch(a.id, { readingRound: 1 })).status).toBe(200);
+  });
+
+  it.each([0, -1, 1.5, 1000, "2", null, true])("rejects invalid reading round %j without side effects", async readingRound => {
+    const a = await create("A");
+    expect((await patch(a.id, { readingRound, status: "COMPLETED" })).status).toBe(400);
+    expect(mocks.updateReading).not.toHaveBeenCalled();
+  });
+
+  it("allows only active owners of reading or completed books to change rounds", async () => {
+    const a = await create("A");
+    readings.get(a.id)!.status = "WANT_TO_READ";
+    expect((await patch(a.id, { readingRound: 2 })).status).toBe(400);
+    readings.get(a.id)!.status = "READING";
+    mocks.activeUser.mockResolvedValueOnce({ ok: false, status: 403, error: "停止中" });
+    expect((await patch(a.id, { readingRound: 2 })).status).toBe(403);
+    mocks.auth.mockResolvedValueOnce(null);
+    expect((await patch(a.id, { readingRound: 2 })).status).toBe(401);
+    expect(mocks.updateReading).not.toHaveBeenCalled();
   });
 
   it("copies metadata once and keeps A, B and Book independent", async () => {

@@ -78,6 +78,7 @@ export async function GET(
 
     const readings = await prisma.readingStatus.findMany({
       where: { userId, status },
+      omit: { readingRound: true },
       include: {
         book: {
           select: { id: true, title: true, author: true, totalPages: true, coverImageUrl: true },

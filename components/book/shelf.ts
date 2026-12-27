@@ -1,10 +1,12 @@
 import { apiUrl } from "@/lib/api";
+import { isValidReadingRound } from "@/lib/reading-round";
 import { isReadingSort, type ReadingSort } from "@/lib/reading-sort";
 
 export interface ShelfReading {
   id: string;
   status: "READING" | "COMPLETED";
   currentPage: number;
+  readingRound: number;
   totalPages: number | null;
   updatedAt: string;
   completedAt: string | null;
@@ -48,7 +50,7 @@ export async function saveReadingSort(defaultReadingSort: ReadingSort) {
 }
 
 export async function updateReading(id: string, changes: {
-  status?: string; completedAt?: string; currentPage?: number; totalPages?: number;
+  status?: string; completedAt?: string; currentPage?: number; totalPages?: number; readingRound?: number;
 }) {
   const response = await fetch(apiUrl(`/api/me/readings/${encodeURIComponent(id)}`), {
     method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -58,7 +60,11 @@ export async function updateReading(id: string, changes: {
   if (!response.ok || data?.reading?.id !== id) {
     throw new Error(data?.error || "読書記録を更新できませんでした");
   }
-  return data.reading as Pick<ShelfReading, "currentPage" | "totalPages" | "completedAt" | "status" | "updatedAt">;
+  if (changes.readingRound !== undefined &&
+      (!isValidReadingRound(data.reading.readingRound) || changes.readingRound !== data.reading.readingRound)) {
+    throw new Error("読書回数の保存を確認できませんでした");
+  }
+  return data.reading as Pick<ShelfReading, "currentPage" | "totalPages" | "completedAt" | "status" | "updatedAt" | "readingRound">;
 }
 
 export async function removeCompleted(id: string) {
