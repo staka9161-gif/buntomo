@@ -449,6 +449,8 @@ model ReadingStatus {
   currentPage Int               @default(0)
   totalPages  Int?
   readingRound Int              @default(1)
+  manualEntry  Boolean?         // null: legacy registration with no recorded source
+  bookInfo     Json?            // Personal title, author, publisher and ISBN, never shared
   rating      Int?              // 1-5
   startedAt   DateTime?
   completedAt DateTime?

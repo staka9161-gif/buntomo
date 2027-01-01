@@ -38,7 +38,16 @@ let reading: {
   currentPage: number;
   totalPages: number | null;
   book: typeof book | null;
+  bookInfo?: unknown;
 };
+it("uses the owner's corrected book in both map and reader without changing the catalog", async () => {
+  reading.bookInfo = { title: "個人の書名", author: "新しい著者", publisher: null, isbn: null };
+  expect(await listForest("owner")).toMatchObject([{ title: "個人の書名", author: "新しい著者" }]);
+  expect(await getForestEntry("owner", book.id)).toMatchObject({ title: "個人の書名" });
+  expect(await listForest("someone-else")).toEqual([]);
+  expect(book.title).toBe("テスト本");
+});
+
 const meta = {
   literatureScope: "japan",
   prefectureCode: "JP-26",

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { personalBook } from "@/lib/reading-book-info";
 import { suggestClassification } from "./suggest";
 import {
   catalogVersion,
@@ -19,6 +20,7 @@ export class ForestError extends Error {
 }
 const bookSelect = {
   id: true,
+  isbn: true,
   title: true,
   author: true,
   coverImageUrl: true,
@@ -29,6 +31,7 @@ const readingSelect = {
   status: true,
   currentPage: true,
   readingRound: true,
+  bookInfo: true,
   totalPages: true,
   book: { select: bookSelect },
 } as const;
@@ -44,18 +47,19 @@ function entry(
 ): ForestEntry {
   if (!reading.book || !reading.bookId)
     throw new ForestError("本が見つかりません", 404);
+  const book = personalBook(reading.book, reading.bookInfo);
   return {
     bookId: reading.bookId,
     readingStatusId: reading.id,
-    title: reading.book.title,
-    author: reading.book.author,
-    coverImageUrl: reading.book.coverImageUrl,
+    title: book.title,
+    author: book.author,
+    coverImageUrl: book.coverImageUrl,
     currentPage: reading.currentPage,
     readingRound: reading.readingRound,
     totalPages: reading.totalPages,
     status: reading.status,
     classification,
-    ...(suggest && !classification ? { suggestion: suggestClassification(reading.book) } : {}),
+    ...(suggest && !classification ? { suggestion: suggestClassification(book) } : {}),
   };
 }
 function classificationOf(value: unknown): Classification | null {

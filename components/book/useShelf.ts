@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { ReadingSort } from "@/lib/reading-sort";
-import { loadShelf, removeCompleted, sortReadings, updateReading, type ShelfKind, type ShelfReading } from "./shelf";
+import { loadShelf, removeCompleted, sortReadings, updateReading, type SavedBookInfo, type ShelfKind, type ShelfReading } from "./shelf";
 
 // All callers mount the shelf inside an account-keyed component.
 export function useShelf(kind: ShelfKind) {
@@ -44,6 +44,11 @@ export function useShelf(kind: ShelfKind) {
     setBooks(current => current.map(item => item.id === id ? { ...item, readingRound, updatedAt } : item));
   }
 
+  function bookSaved({ id, book, updatedAt, totalPages }: SavedBookInfo) {
+    setBooks(current => current.map(item => item.id === id && item.book.id === book.id
+      ? { ...item, book: { ...item.book, ...book }, updatedAt, totalPages } : item));
+  }
+
   async function updatePage(id: string, currentPage: number, totalPages: number) {
     const result = await updateReading(id, { currentPage, totalPages });
     // Keep the current positions until the next explicit sort or shelf load.
@@ -59,7 +64,7 @@ export function useShelf(kind: ShelfKind) {
 
   async function updateDate(id: string, completedAt: string) {
     const result = await updateReading(id, { completedAt });
-    setBooks(current => current.map(item => item.id !== id ? item : { ...item, completedAt: result.completedAt }));
+    setBooks(current => current.map(item => item.id !== id ? item : { ...item, completedAt: result.completedAt, updatedAt: result.updatedAt }));
     return true;
   }
 
@@ -69,5 +74,5 @@ export function useShelf(kind: ShelfKind) {
   }
 
   return { books, state, reload, remove, updatePage, changeStatus, updateDate, deleteCompleted,
-    sort, applySort, defaultSort, setDefaultSort, roundSaved };
+    sort, applySort, defaultSort, setDefaultSort, roundSaved, bookSaved };
 }

@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { requireActiveUser } from "@/lib/active-user";
 import { isValidTotalPages } from "@/lib/reading-pages";
 import { createReading } from "@/lib/reading-registration";
+import { canEditBookInfo, parseBookInfo, personalBook } from "@/lib/reading-book-info";
 
 export async function GET(request: NextRequest) {
   try {
@@ -96,11 +97,14 @@ export async function GET(request: NextRequest) {
 
     const readingsWithCounts = validReadings.map((r) => ({
       ...r,
+      bookInfo: undefined,
+      hasPersonalBookInfo: !!r.bookInfo,
+      canEditBookInfo: canEditBookInfo(r),
       workId: r.workId && existingWorkIds.has(r.workId) ? r.workId : null,
       edition: r.edition && existingWorkIds.has(r.edition.workId) ? r.edition : null,
       book: r.book
         ? {
-            ...r.book,
+            ...personalBook(r.book, r.bookInfo),
             migratedWorkId:
               r.book.migratedWorkId && existingWorkIds.has(r.book.migratedWorkId)
                 ? r.book.migratedWorkId
@@ -185,9 +189,9 @@ export async function POST(request: NextRequest) {
     }
     const myId = activeUser.userId;
 
-    const { bookId, status, totalPages } = await request.json();
+    const { bookId, status, totalPages, bookInfo } = await request.json();
 
-    if (!bookId || !status) {
+    if (!bookId || !status || typeof status !== "string") {
       return NextResponse.json({ error: "bookId と status は必須です" }, { status: 400 });
     }
 
@@ -195,6 +199,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "総ページ数は1〜100000の整数で指定してください" }, { status: 400 });
     }
 
+    const manual = bookInfo !== undefined ? parseBookInfo(bookInfo) : null;
+    if (manual && "error" in manual) {
+      return NextResponse.json({ error: manual.error }, { status: 400 });
+    }
+    const state = status.toUpperCase();
+    if (state !== "READING" && state !== "COMPLETED" && state !== "WANT_TO_READ" && state !== "DNF") {
+      return NextResponse.json({ error: "読書状態が不正です" }, { status: 400 });
+    }
+    if (manual && state !== "READING" && state !== "COMPLETED") {
+      return NextResponse.json({ error: "読みかけ・読了済みの本だけ手動登録できます" }, { status: 400 });
+    }
     const book = await prisma.book.findUnique({ where: { id: bookId } });
     if (!book) {
       return NextResponse.json({ error: "本が見つかりません" }, { status: 404 });
@@ -207,7 +222,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "既にこの本は登録されています" }, { status: 409 });
     }
 
-    const reading = await createReading(prisma, myId, book, status.toUpperCase(), totalPages);
+    const reading = await createReading(prisma, myId, book, state, totalPages, manual?.info);
 
     return NextResponse.json({ reading }, { status: 201 });
   } catch (e) {

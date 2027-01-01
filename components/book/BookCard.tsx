@@ -4,7 +4,8 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { FiBookOpen, FiCalendar, FiCheckCircle, FiEdit2, FiSettings } from "react-icons/fi";
 import BookCover from "./BookCover";
-import { completedDate } from "./shelf";
+import BookInfoButton from "./BookInfoButton";
+import { completedDate, type SavedBookInfo } from "./shelf";
 import ReadingControls, { PageMeter, PageNumbers } from "./ReadingControls";
 import { CoverRoundButton, type RoundSaved } from "./ReadingRoundButton";
 
@@ -12,6 +13,10 @@ interface BookCardProps {
   id: string;
   title: string;
   author: string;
+  publisher?: string | null;
+  isbn?: string | null;
+  updatedAt?: string;
+  onBookSaved?: (reading: SavedBookInfo) => void;
   coverImageUrl: string | null;
   currentPage?: number;
   totalPages: number;
@@ -37,6 +42,10 @@ export default function BookCard({
   id,
   title,
   author,
+  publisher,
+  isbn,
+  updatedAt,
+  onBookSaved,
   coverImageUrl,
   currentPage,
   totalPages,
@@ -84,9 +93,16 @@ export default function BookCard({
     <article className="min-w-0 rounded-lg border border-border-subtle bg-white p-4 shadow-card sm:p-5">
       <div className="grid grid-cols-[74px_minmax(0,1fr)] items-start gap-x-4 sm:flex">
         <div className="contents sm:relative sm:block sm:shrink-0">
-          <Link href={`/books/${id}`} aria-label={`${title}の本ページ`} className="block">
-            <BookCover title={title} url={coverImageUrl} hasBadge={!!showRound} className="h-[108px] w-[74px] sm:h-32 sm:w-[88px]" />
-          </Link>
+          <div className="relative">
+            <Link href={`/books/${id}`} aria-label={`${title}の本ページ`} className="block">
+              <BookCover title={title} url={coverImageUrl} hasBadge={!!showRound} className="h-[108px] w-[74px] sm:h-32 sm:w-[88px]" />
+            </Link>
+            {readingId && updatedAt && onBookSaved && (reading || completed) && (
+              <BookInfoButton readingId={readingId} bookId={id} title={title} author={author} publisher={publisher ?? null}
+                isbn={isbn ?? null} totalPages={totalPages} currentPage={currentPage ?? 0} updatedAt={updatedAt}
+                disabled={busy} onSaved={onBookSaved} />
+            )}
+          </div>
           {showRound && (
             <CoverRoundButton readingId={readingId} title={title} round={readingRound} disabled={busy} onSaved={onRoundSaved} />
           )}

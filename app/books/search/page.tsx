@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { apiUrl } from "@/lib/api";
 import IsbnSearchPanel from "@/components/book/IsbnSearchPanel";
+import { parseBookInfo } from "@/lib/reading-book-info";
+import { isValidTotalPages } from "@/lib/reading-pages";
 
 interface SearchResult {
   isbn: string | null;
@@ -236,33 +238,38 @@ function BookSearchClient() {
       router.push("/login");
       return;
     }
-    if (!manualForm.title.trim() || !manualForm.author.trim()) {
-      alert("タイトルと著者名は必須です");
+    const parsed = parseBookInfo(manualForm);
+    if ("error" in parsed) {
+      alert(parsed.error);
       return;
     }
+    const totalPages = Number(manualForm.totalPages);
+    if (totalPages !== 0 && !isValidTotalPages(totalPages)) {
+      alert("総ページ数は1〜100000の整数で指定してください");
+      return;
+    }
+    const { info } = parsed;
     setManualSubmitting(true);
     try {
       const registerRes = await fetch(apiUrl("/api/books"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: manualForm.title.trim(),
-          author: manualForm.author.trim(),
-          publisher: manualForm.publisher.trim() || null,
-          totalPages: parseInt(manualForm.totalPages) || 0,
-          isbn: manualForm.isbn.trim() || null,
-          coverImageUrl: manualForm.isbn.trim()
-            ? `https://covers.openlibrary.org/b/isbn/${manualForm.isbn.trim()}-M.jpg`
+          ...info,
+          totalPages,
+          coverImageUrl: info.isbn
+            ? `https://covers.openlibrary.org/b/isbn/${info.isbn}-M.jpg`
             : null,
           description: null,
         }),
       });
       const { book: registeredBook } = await registerRes.json();
+      if (!registerRes.ok || !registeredBook?.id) throw new Error("本を登録できませんでした");
 
       const statusRes = await fetch(apiUrl("/api/me/readings"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookId: registeredBook.id, status }),
+        body: JSON.stringify({ bookId: registeredBook.id, status, bookInfo: info, totalPages: totalPages || undefined }),
       });
 
       if (statusRes.ok) {
@@ -277,6 +284,8 @@ function BookSearchClient() {
           alert(err.error || "登録に失敗しました");
         }
       }
+    } catch {
+      alert("手動登録に失敗しました。通信状態を確認してください。");
     } finally {
       setManualSubmitting(false);
     }

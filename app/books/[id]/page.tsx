@@ -7,6 +7,7 @@ import Link from "next/link";
 import { FiBookOpen, FiCalendar, FiCheckCircle, FiSettings } from "react-icons/fi";
 import { apiUrl } from "@/lib/api";
 import BookCover from "@/components/book/BookCover";
+import BookInfoButton from "@/components/book/BookInfoButton";
 import ReadingControls, { PageMeter, PageNumbers } from "@/components/book/ReadingControls";
 import { CoverRoundButton } from "@/components/book/ReadingRoundButton";
 import { updateReading } from "@/components/book/shelf";
@@ -19,6 +20,7 @@ interface Book {
   isbn: string | null;
   title: string;
   author: string;
+  publisher: string | null;
   totalPages: number;
   coverImageUrl: string | null;
   description: string | null;
@@ -27,9 +29,10 @@ interface Book {
 
 interface MyReading {
   id: string;
-  book: {
-    migratedWorkId: string | null;
-  } | null;
+  book: Book | null;
+  updatedAt: string;
+  canEditBookInfo: boolean;
+  hasPersonalBookInfo: boolean;
   workId: string | null;
   editionId: string | null;
   status: string;
@@ -53,7 +56,7 @@ export default function BookDetailPage() {
 function BookDetail({ bookId, signedIn }: { bookId: string; signedIn: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [book, setBook] = useState<Book | null>(null);
+  const [sharedBook, setBook] = useState<Book | null>(null);
   const [myReading, setMyReading] = useState<MyReading | null>(null);
   const [readingCount, setReadingCount] = useState(0);
   const [completedCount, setCompletedCount] = useState(0);
@@ -163,6 +166,7 @@ function BookDetail({ bookId, signedIn }: { bookId: string; signedIn: boolean })
   }
 
   const searchReturnTo = getSafeSearchReturnTo(searchParams.get("returnTo"));
+  const book = sharedBook && myReading?.hasPersonalBookInfo && myReading.book?.id === bookId ? myReading.book : sharedBook;
   if (!book) {
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4">
@@ -208,16 +212,30 @@ function BookDetail({ bookId, signedIn }: { bookId: string; signedIn: boolean })
       <div className="rounded-lg border border-border-subtle bg-white p-4 shadow-card sm:p-6">
         <div className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-4 sm:grid-cols-[128px_minmax(0,1fr)] sm:gap-x-6">
           <div className="contents sm:relative sm:row-span-2 sm:block">
-            <BookCover title={book.title} url={book.coverImageUrl} hasBadge={!!showRound} className="h-36 w-24 sm:h-48 sm:w-32" />
+            <div className="relative">
+              <BookCover title={book.title} url={book.coverImageUrl} hasBadge={!!showRound} className="h-36 w-24 sm:h-48 sm:w-32" />
+              {showRound && myReading.canEditBookInfo && (
+                <BookInfoButton bookId={book.id} title={book.title} author={book.author} publisher={book.publisher} isbn={book.isbn}
+                  readingId={myReading.id} currentPage={myReading.currentPage} totalPages={personalTotalPages}
+                  disabled={busy} updatedAt={myReading.updatedAt} onSaved={result => {
+                    setMyReading(r => r?.id === result.id && r.book ? {
+                      ...r, updatedAt: result.updatedAt, totalPages: result.totalPages, hasPersonalBookInfo: true,
+                      book: { ...r.book, ...result.book },
+                    } : r);
+                    if (result.totalPages !== myReading.totalPages) setReadersRefreshKey(k => k + 1);
+                  }} />
+              )}
+            </div>
             {showRound && (
               <CoverRoundButton readingId={myReading.id} title={book.title} round={myReading.readingRound} disabled={busy}
-                onSaved={(id, readingRound) => setMyReading(r => r?.id === id ? { ...r, readingRound } : r)} />
+                onSaved={(id, readingRound, updatedAt) => setMyReading(r => r?.id === id ? { ...r, readingRound, updatedAt } : r)} />
             )}
           </div>
           <div className="col-start-2 row-start-1 min-w-0 [overflow-wrap:anywhere]">
             <h1 className="font-serif text-xl font-medium text-[var(--color-ink-primary)] md:text-2xl">{book.title}</h1>
             <p className="mt-1 text-sm text-[var(--color-ink-muted)]">{book.author}</p>
-            {book.totalPages > 0 && (
+            {myReading?.hasPersonalBookInfo && book.publisher && <p className="mt-1 text-xs text-ink-muted">{book.publisher}</p>}
+            {book.totalPages > 0 && !myReading?.hasPersonalBookInfo && (
               <p className="mt-1 text-xs font-mono text-[var(--color-ink-faint)]">書籍情報: {book.totalPages}ページ</p>
             )}
             {book.isbn && (
@@ -283,7 +301,7 @@ function BookDetail({ bookId, signedIn }: { bookId: string; signedIn: boolean })
             current={myReading.currentPage} total={personalTotalPages}
             onUpdatePage={async (id, currentPage, totalPages) => {
               const updated = await updateReading(id, { currentPage, totalPages });
-              setMyReading(r => r && ({ ...r, currentPage: updated.currentPage, totalPages: updated.totalPages }));
+              setMyReading(r => r && ({ ...r, currentPage: updated.currentPage, totalPages: updated.totalPages, updatedAt: updated.updatedAt }));
               setReadersRefreshKey(k => k + 1);
             }}
             onStatusChange={async (id, status) => {

@@ -8,6 +8,15 @@ const props = {
 };
 
 describe("BookCard personal pages", () => {
+  it.each(["READING", "COMPLETED"])("only shows the cover edit button for editable %s records", status => {
+    const card = { ...props, status, updatedAt: "2026-12-27T10:00:00Z" };
+    const html = renderToStaticMarkup(<BookCard {...card} onBookSaved={vi.fn()} />);
+    expect(html).toContain("「Book」の書籍情報を編集");
+    expect(html.indexOf("「Book」の書籍情報を編集")).toBeGreaterThan(html.indexOf("</a>"));
+    expect(html).not.toContain("<input");
+    expect(renderToStaticMarkup(<BookCard {...card} />)).not.toContain("書籍情報を編集");
+  });
+
   it.each(["READING", "COMPLETED"])("shows the editable round only on my %s card", status => {
     const personal = { ...props, status, onRoundSaved: vi.fn() };
     expect(renderToStaticMarkup(<BookCard {...personal} />)).toContain("読書回数を変更（1周目）");

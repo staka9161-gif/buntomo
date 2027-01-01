@@ -170,6 +170,7 @@ function Shelf({ kind, month }: { kind: ShelfKind; month: string }) {
                     currentPage={r.currentPage} totalPages={r.totalPages ?? 0}
                     status={r.status} completedAt={r.completedAt} readingId={r.id}
                     readingRound={r.readingRound} onRoundSaved={shelf.roundSaved}
+                    updatedAt={r.updatedAt} onBookSaved={r.canEditBookInfo ? shelf.bookSaved : undefined}
                     readingCount={r.readingCount} completedCount={r.completedCount} eventCount={r.eventCount}
                     onStatusChange={shelf.changeStatus}
                     onUpdatePage={completed ? undefined : shelf.updatePage}

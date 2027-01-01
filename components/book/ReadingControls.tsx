@@ -43,18 +43,25 @@ const inputClass = "mt-1 block h-10 w-full min-w-0 rounded-md border border-ink-
 export default function ReadingControls({
   bookId, title, readingId, current, total, onUpdatePage, onStatusChange, onRemoveReading,
 }: Props) {
-  const [draft, setDraft] = useState<{ page: string; total: string } | null>(null);
+  const [draft, setDraft] = useState<{ page?: string; total?: string; baseTotal?: number }>({});
+  if (draft.baseTotal !== undefined && draft.baseTotal !== total) {
+    setDraft({ page: draft.page });
+  }
   const [pending, setPending] = useState<"progress" | "finish" | "remove" | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const sending = useRef(false);
-  const fields = draft ?? { page: current ? String(current) : "", total: total ? String(total) : "" };
+  const fields = {
+    page: draft.page ?? (current ? String(current) : ""),
+    total: draft.total ?? (total ? String(total) : ""),
+  };
   const nextPage = Number(fields.page);
   const nextTotal = Number(fields.total);
   const over = nextTotal > 0 && nextPage > nextTotal;
 
   function edit(field: "page" | "total", value: string) {
-    setDraft({ ...fields, [field]: value.normalize("NFKC").replace(/[^0-9]/g, "") });
+    setDraft({ ...draft, [field]: value.normalize("NFKC").replace(/[^0-9]/g, ""),
+      ...(field === "total" ? { baseTotal: total } : {}) });
     setError("");
     setSaved(false);
   }
@@ -72,7 +79,7 @@ export default function ReadingControls({
     try {
       if (action === "progress" && onUpdatePage) {
         await onUpdatePage(readingId, nextPage, nextTotal);
-        setDraft(null);
+        setDraft({});
         setSaved(true);
       } else if (action === "finish" && onStatusChange) {
         await onStatusChange(readingId, "COMPLETED");

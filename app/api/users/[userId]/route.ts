@@ -92,7 +92,7 @@ export async function GET(
       canSee("readings")
         ? prisma.readingStatus.findMany({
             where: { userId, bookId: { not: null } },
-            omit: { readingRound: true },
+            omit: { readingRound: true, manualEntry: true, bookInfo: true },
             include: {
               book: {
                 select: { id: true, title: true, author: true, coverImageUrl: true, totalPages: true },

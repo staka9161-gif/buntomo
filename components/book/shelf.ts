@@ -1,6 +1,7 @@
 import { apiUrl } from "@/lib/api";
 import { isValidReadingRound } from "@/lib/reading-round";
 import { isReadingSort, type ReadingSort } from "@/lib/reading-sort";
+import type { ReadingBookInfo } from "@/lib/reading-book-info";
 
 export interface ShelfReading {
   id: string;
@@ -9,6 +10,7 @@ export interface ShelfReading {
   readingRound: number;
   totalPages: number | null;
   updatedAt: string;
+  canEditBookInfo?: boolean;
   completedAt: string | null;
   workId: string | null;
   editionId: string | null;
@@ -17,6 +19,8 @@ export interface ShelfReading {
     id: string;
     title: string;
     author: string;
+    publisher?: string | null;
+    isbn?: string | null;
     coverImageUrl: string | null;
     migratedWorkId: string | null;
   };
@@ -49,8 +53,16 @@ export async function saveReadingSort(defaultReadingSort: ReadingSort) {
   }
 }
 
+export type SavedBookInfo = {
+  id: string;
+  book: ReadingBookInfo & { id: string; coverImageUrl: string | null };
+  updatedAt: string;
+  totalPages: number | null;
+};
+
 export async function updateReading(id: string, changes: {
   status?: string; completedAt?: string; currentPage?: number; totalPages?: number; readingRound?: number;
+  bookInfo?: ReadingBookInfo; expectedUpdatedAt?: string;
 }) {
   const response = await fetch(apiUrl(`/api/me/readings/${encodeURIComponent(id)}`), {
     method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -64,7 +76,14 @@ export async function updateReading(id: string, changes: {
       (!isValidReadingRound(data.reading.readingRound) || changes.readingRound !== data.reading.readingRound)) {
     throw new Error("読書回数の保存を確認できませんでした");
   }
-  return data.reading as Pick<ShelfReading, "currentPage" | "totalPages" | "completedAt" | "status" | "updatedAt" | "readingRound">;
+  if (changes.bookInfo) {
+    const { book, updatedAt, totalPages } = data.reading;
+    if (!book?.id || !updatedAt || Object.entries(changes.bookInfo).some(([key, value]) => book[key] !== value) ||
+        (changes.totalPages !== undefined && changes.totalPages !== totalPages)) {
+      throw new Error("書籍情報の保存を確認できませんでした");
+    }
+  }
+  return data.reading as SavedBookInfo & Pick<ShelfReading, "currentPage" | "completedAt" | "status" | "readingRound">;
 }
 
 export async function removeCompleted(id: string) {

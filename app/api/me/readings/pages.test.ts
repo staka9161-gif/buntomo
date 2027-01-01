@@ -37,6 +37,9 @@ interface Reading {
   readingRound: number;
   totalPages: number | null;
   completedAt?: Date | null;
+  updatedAt?: Date;
+  manualEntry?: boolean | null;
+  bookInfo?: unknown;
   startedAt?: Date | null;
 }
 
@@ -75,10 +78,10 @@ describe("personal reading page counts (mock database only)", () => {
     ]);
     login("A");
     mocks.findBook.mockImplementation(async ({ where }) => books.get(where.id) ?? null);
-    mocks.findReading.mockImplementation(async ({ where }) => {
+    mocks.findReading.mockImplementation(async ({ where, include }) => {
       const found = where.id ? readings.get(where.id) : [...readings.values()].find(r =>
         r.userId === where.userId_bookId.userId && r.bookId === where.userId_bookId.bookId);
-      return found ? { ...found } : null;
+      return found ? { ...found, ...(include?.book && found.bookId ? { book: books.get(found.bookId) } : {}) } : null;
     });
     mocks.createReading.mockImplementation(async ({ data }: { data: Omit<Reading, "id" | "currentPage" | "readingRound"> }) => {
       const reading = { id: `reading-${readings.size + 1}`, currentPage: 0, readingRound: 1, ...data };
@@ -96,7 +99,7 @@ describe("personal reading page counts (mock database only)", () => {
           ("status" in where && reading.status !== where.status))
         throw Object.assign(new Error("Concurrent update"), { code: "P2025" });
       Object.assign(reading, data);
-      return { ...reading };
+      return { ...reading, book: reading.bookId ? books.get(reading.bookId) : null };
     });
     mocks.deleteReadings.mockImplementation(async ({ where }) => {
       const reading = readings.get(where.id);
@@ -117,6 +120,55 @@ describe("personal reading page counts (mock database only)", () => {
       mocks.updateEdition, mocks.deleteEdition, mocks.updateReview, mocks.deleteReview]) {
       expect(mutation).not.toHaveBeenCalled();
     }
+  });
+
+  const manual = { title: "元の書名", author: "著者", publisher: "出版社", isbn: null };
+  const revised = { title: "修正後", author: "著者名", publisher: "新潮社", isbn: "9784101006024" };
+  const version = "2026-12-27T10:00:00.000Z";
+  const edit = { bookInfo: revised, expectedUpdatedAt: version };
+  async function shelf() {
+    const response = await GET(new NextRequest("http://localhost/api/me/readings"));
+    return (await response.json()).readings[0];
+  }
+
+  it.each(["READING", "COMPLETED"])("edits only the owner's manual %s fields and retains them across status changes", async status => {
+    const a = await create("A", "known", { status, bookInfo: manual });
+    const stored = readings.get(a.id)!;
+    Object.assign(stored, { updatedAt: new Date(version), currentPage: 75, readingRound: 3 });
+    const before = { ...stored };
+    expect(await shelf()).toMatchObject({ canEditBookInfo: true, hasPersonalBookInfo: true, book: manual });
+    const b = await create("B", "known");
+    expect((await patch(a.id, edit)).status).toBe(404);
+    expect((await patch(b.id, edit)).status).toBe(403);
+    login("A");
+    const res = await patch(a.id, { ...edit, totalPages: 240 });
+    expect(res.status).toBe(200);
+    expect((await res.json()).reading).toMatchObject({ book: revised, totalPages: 240 });
+    expect(stored).toEqual({ ...before, totalPages: 240, bookInfo: revised });
+    expect(mocks.updateReading).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ userId: "A", id: a.id, updatedAt: new Date(version), status }),
+    }));
+    await patch(a.id, { status: status === "COMPLETED" ? "READING" : "COMPLETED" });
+    expect(await shelf()).toMatchObject({ book: revised, totalPages: 240, currentPage: 75, readingRound: 3 });
+    login("B");
+    expect(await shelf()).toMatchObject({ canEditBookInfo: false, totalPages: 320, book: { id: "known" } });
+    expect((await shelf()).book).not.toHaveProperty("publisher");
+  });
+
+  it("allows legacy corrections without accepting a stale, invalid or mixed edit", async () => {
+    const a = await create("A");
+    const stored = readings.get(a.id)!;
+    Object.assign(stored, { manualEntry: null, updatedAt: new Date(version), currentPage: 99 });
+    expect(await shelf()).toMatchObject({ canEditBookInfo: true, hasPersonalBookInfo: false });
+    expect((await patch(a.id, { ...edit, expectedUpdatedAt: "old" })).status).toBe(409);
+    expect((await patch(a.id, { ...edit, status: "COMPLETED" })).status).toBe(400);
+    expect((await patch(a.id, { ...edit, totalPages: 98 })).status).toBe(400);
+    for (const bookInfo of [null, {}, { ...manual, author: " " }, { ...manual, isbn: "123" }, { ...manual, publisher: 1 }]) {
+      expect((await patch(a.id, { ...edit, bookInfo })).status).toBe(400);
+    }
+    expect(mocks.updateReading).not.toHaveBeenCalled();
+    expect((await patch(a.id, edit)).status).toBe(200);
+    expect(await shelf()).toMatchObject({ hasPersonalBookInfo: true, book: revised });
   });
 
   it("keeps the round per user and preserves progress, completion date and the round on status changes", async () => {

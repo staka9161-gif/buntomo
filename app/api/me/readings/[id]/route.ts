@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { requireActiveUser } from "@/lib/active-user";
 import { isValidCurrentPage, isValidTotalPages } from "@/lib/reading-pages";
 import { isValidReadingRound, MAX_READING_ROUND } from "@/lib/reading-round";
+import { canEditBookInfo, parseBookInfo, personalBook } from "@/lib/reading-book-info";
 
 export async function PATCH(
   request: NextRequest,
@@ -24,12 +25,32 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
 
-    const reading = await prisma.readingStatus.findUnique({ where: { id } });
+    const editingBook = body.bookInfo !== undefined;
+    const reading = await prisma.readingStatus.findUnique({
+      where: { id },
+      include: { book: editingBook },
+    });
     if (!reading || reading.userId !== myId) {
       return NextResponse.json({ error: "読書ステータスが見つかりません" }, { status: 404 });
     }
 
     const updateData: Record<string, unknown> = {};
+
+    if (editingBook) {
+      if (!canEditBookInfo(reading) || !reading.book) {
+        return NextResponse.json({ error: "この本の書籍情報は編集できません" }, { status: 403 });
+      }
+      if (Object.keys(body).some(key => !["bookInfo", "totalPages", "expectedUpdatedAt"].includes(key))) {
+        return NextResponse.json({ error: "書籍情報と読書状態は別々に更新してください" }, { status: 400 });
+      }
+      if (body.expectedUpdatedAt !== reading.updatedAt.toISOString()) {
+        return NextResponse.json({ error: "読書記録が変更されました。再読み込みしてから編集してください" }, { status: 409 });
+      }
+      const current = personalBook(reading.book, reading.bookInfo);
+      const result = parseBookInfo(body.bookInfo, current.isbn);
+      if ("error" in result) return NextResponse.json({ error: result.error }, { status: 400 });
+      updateData.bookInfo = result.info;
+    }
 
     if (body.readingRound !== undefined) {
       if (!isValidReadingRound(body.readingRound)) {
@@ -104,6 +125,7 @@ export async function PATCH(
       where: {
         id,
         userId: myId,
+        ...(editingBook ? { updatedAt: reading.updatedAt, status: reading.status } : {}),
         ...(body.readingRound !== undefined ? { readingRound: reading.readingRound, status: reading.status } : {}),
         // Page validation must still hold when this write obtains the row lock.
         ...(body.currentPage !== undefined || body.totalPages !== undefined
@@ -114,7 +136,11 @@ export async function PATCH(
       include: { book: true },
     });
 
-    return NextResponse.json({ reading: updated });
+    return NextResponse.json({ reading: {
+      ...updated,
+      bookInfo: undefined,
+      book: updated.book ? personalBook(updated.book, updated.bookInfo) : null,
+    } });
   } catch (e) {
     if (e && typeof e === "object" && "code" in e && e.code === "P2025") {
       return NextResponse.json(
